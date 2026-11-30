@@ -1,0 +1,9 @@
+/.git
+/.env.local
+/server/.env
+node_modules/
+/client/dist/
+/data/
+/server/uploads/*
+!/server/uploads/.gitkeep
+*.log
