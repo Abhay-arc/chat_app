@@ -65,7 +65,7 @@ graph TD
 | **Live Typing Indicators** | Auto-debounced typing indicator broadcasting `"... is typing"` with bouncing dot animations. |
 | **Read Receipts & Unread Badges** | `readBy` array tracking per message with timestamp; active rooms auto-mark messages as read; inactive rooms show red/indigo badge counts. |
 | **File & Image Attachments** | Drag-and-drop or paperclip file upload via Multer, image previews, and downloadable attachment cards with file size indicators. |
-| **Emoji Reactions & Quoted Threads** | Quick reaction picker (👍, ❤️, 😂, 🔥, 🎉, 🚀), reaction count badges with click-to-toggle, and quoted reply preview bars. |
+| **Emoji Reactions & Quoted Threads** | Quick reaction picker (😊,👍, ❤️, 😂, 🔥, 🎉, 🚀), reaction count badges with click-to-toggle, and quoted reply preview bars. |
 | **Pinned Messages & History Search** | Dedicated Pinned Messages drawer (`Ctrl+K` or search trigger), and instant full-text message search across all accessible history. |
 | **WebRTC 1-on-1 Calling (Stretch Goal)** | Live audio/video calling modal with incoming call ring (Web Audio API synth), accept/reject, call timer, mic mute, camera toggle, and screen share! |
 | **Horizontal Scaling Ready** | Pre-configured `@socket.io/redis-adapter` for multi-instance deployments behind load balancers with sticky sessions. |
