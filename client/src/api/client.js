@@ -1,4 +1,13 @@
-const BASE_URL = '/api';
+export const API_ORIGIN = (import.meta.env.VITE_API_URL || '').replace(/\/+$/, '');
+const BASE_URL = `${API_ORIGIN}/api`;
+
+export const resolveAssetUrl = (url) => {
+  if (!url) return '';
+  if (url.startsWith('http://') || url.startsWith('https://') || url.startsWith('data:')) {
+    return url;
+  }
+  return `${API_ORIGIN}${url.startsWith('/') ? url : `/${url}`}`;
+};
 
 export const getStoredToken = () =>
   sessionStorage.getItem('pulse_token') || localStorage.getItem('pulse_token');

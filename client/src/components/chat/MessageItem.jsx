@@ -1,6 +1,7 @@
 import React, { useState } from 'react';
 import { useAuth } from '../../context/AuthContext.jsx';
 import { useChat } from '../../context/ChatContext.jsx';
+import { resolveAssetUrl } from '../../api/client.js';
 import { UserAvatar } from '../common/UserAvatar.jsx';
 import { formatTime } from '../../utils/formatters.js';
 import {
@@ -170,14 +171,15 @@ export const MessageItem = ({ message, onReply, isLastMessage }) => {
         {message.attachments && message.attachments.length > 0 && (
           <div className="mt-2 flex flex-wrap gap-2">
             {message.attachments.map((file, idx) => {
+              const fileUrl = resolveAssetUrl(file.url);
               if (file.isImage) {
                 return (
                   <div key={idx} className="relative group/img rounded-xl overflow-hidden border border-slate-800 max-w-sm">
                     <img
-                      src={file.url}
+                      src={fileUrl}
                       alt={file.name}
                       className="max-h-60 rounded-xl object-contain bg-slate-950 cursor-pointer hover:opacity-95 transition-opacity"
-                      onClick={() => window.open(file.url, '_blank')}
+                      onClick={() => window.open(fileUrl, '_blank')}
                     />
                   </div>
                 );
@@ -186,7 +188,7 @@ export const MessageItem = ({ message, onReply, isLastMessage }) => {
               return (
                 <a
                   key={idx}
-                  href={file.url}
+                  href={fileUrl}
                   download={file.name}
                   target="_blank"
                   rel="noopener noreferrer"

@@ -1,5 +1,7 @@
 import Datastore from 'nedb-promises';
 import mongoose from 'mongoose';
+import fs from 'fs';
+import os from 'os';
 import path from 'path';
 import { fileURLToPath } from 'url';
 import { v4 as uuidv4 } from 'uuid';
@@ -10,7 +12,14 @@ import Message from '../models/Message.js';
 
 const __filename = fileURLToPath(import.meta.url);
 const __dirname = path.dirname(__filename);
-const dataDir = path.resolve(__dirname, '../../../data');
+const isServerless = Boolean(process.env.VERCEL || process.env.AWS_LAMBDA_FUNCTION_NAME);
+const dataDir = isServerless
+  ? path.join(os.tmpdir(), 'teamspace-data')
+  : path.resolve(__dirname, '../../../data');
+
+if (!fs.existsSync(dataDir)) {
+  fs.mkdirSync(dataDir, { recursive: true });
+}
 
 const escapeRegex = (str) => str.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
 
@@ -631,7 +640,7 @@ class PersistentDatabaseStore {
     return {
       engine: 'NeDB Persistent Engine (Local Fallback)',
       status: 'Connected & Active',
-      persistence: 'Disk Storage (data/*.db)',
+      persistence: isServerless ? 'Ephemeral Temp Storage (/tmp/teamspace-data/*.db)' : 'Disk Storage (data/*.db)',
       collections: {
         users: usersCount,
         conversations: conversationsCount,

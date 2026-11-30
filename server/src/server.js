@@ -3,13 +3,12 @@ import http from 'http';
 import { Server } from 'socket.io';
 import cors from 'cors';
 import dotenv from 'dotenv';
-import path from 'path';
-import { fileURLToPath } from 'url';
 
 import { connectDB, getMongoDetails } from './config/db.js';
 import { setupRedisAdapter } from './config/redis.js';
 import { initializeSocketIO } from './sockets/socketManager.js';
 import { errorHandler } from './middlewares/errorHandler.js';
+import { uploadDir } from './middlewares/upload.js';
 import { store } from './data/store.js';
 
 import authRoutes from './routes/authRoutes.js';
@@ -20,19 +19,39 @@ import searchRoutes from './routes/searchRoutes.js';
 
 dotenv.config();
 
-const __filename = fileURLToPath(import.meta.url);
-const __dirname = path.dirname(__filename);
-
 const app = express();
 const server = http.createServer(app);
+app.set('trust proxy', 1);
 
 const PORT = process.env.PORT || 5000;
 const CLIENT_URL = process.env.CLIENT_URL || 'http://localhost:5173';
+const configuredOrigins = CLIENT_URL.split(',')
+  .map((o) => o.trim().replace(/\/+$/, ''))
+  .filter(Boolean);
+
+const allowedOrigins = new Set([
+  ...configuredOrigins,
+  'http://localhost:5173',
+  'http://127.0.0.1:5173',
+  ...(process.env.VERCEL_URL ? [`https://${process.env.VERCEL_URL}`] : []),
+]);
+
+const corsOrigin = (origin, callback) => {
+  if (!origin) return callback(null, true);
+  const normalized = origin.replace(/\/+$/, '');
+  if (
+    allowedOrigins.has(normalized) ||
+    (process.env.VERCEL && normalized.endsWith('.vercel.app'))
+  ) {
+    return callback(null, true);
+  }
+  return callback(null, false);
+};
 
 // 1. CORS & JSON parsing
 app.use(
   cors({
-    origin: [CLIENT_URL, 'http://localhost:5173', 'http://127.0.0.1:5173'],
+    origin: corsOrigin,
     credentials: true,
     methods: ['GET', 'POST', 'PUT', 'DELETE', 'OPTIONS'],
   })
@@ -40,9 +59,29 @@ app.use(
 app.use(express.json({ limit: '10mb' }));
 app.use(express.urlencoded({ extended: true, limit: '10mb' }));
 
+// Ensure database/seed initialization completes before handling requests on serverless cold starts
+let initPromise = null;
+const ensureInitialized = () => {
+  if (!initPromise) {
+    initPromise = (async () => {
+      await connectDB();
+      await setupRedisAdapter(io);
+    })();
+  }
+  return initPromise;
+};
+
+app.use(async (req, res, next) => {
+  try {
+    await ensureInitialized();
+    next();
+  } catch (err) {
+    next(err);
+  }
+});
+
 // 2. Static uploads directory
-const uploadsPath = path.resolve(__dirname, '../uploads');
-app.use('/uploads', express.static(uploadsPath));
+app.use('/uploads', express.static(uploadDir));
 
 // 3. Health & diagnostics
 app.get('/api/health', (req, res) => {
@@ -108,7 +147,7 @@ app.use(errorHandler);
 // 6. Socket.io Mount & CORS
 const io = new Server(server, {
   cors: {
-    origin: [CLIENT_URL, 'http://localhost:5173', 'http://127.0.0.1:5173'],
+    origin: corsOrigin,
     methods: ['GET', 'POST'],
     credentials: true,
   },
@@ -116,26 +155,31 @@ const io = new Server(server, {
   pingTimeout: 5000,
 });
 
-// 7. Initialize Database, Redis Adapter, and Socket Manager
+initializeSocketIO(io);
+
+// 7. Initialize Database & Redis Adapter; listen when running as standalone Node server
 const startServer = async () => {
   try {
-    await connectDB();
-    await setupRedisAdapter(io);
-    initializeSocketIO(io);
+    await ensureInitialized();
 
-    server.listen(PORT, () => {
-      console.log(`=======================================================`);
-      console.log(`🚀 Real-Time Chat Server running on http://localhost:${PORT}`);
-      console.log(`⚡ WebSocket persistent gateway ready for connections`);
-      console.log(`📁 Static files served at http://localhost:${PORT}/uploads`);
-      console.log(`=======================================================`);
-    });
+    if (!process.env.VERCEL) {
+      server.listen(PORT, () => {
+        console.log(`=======================================================`);
+        console.log(`🚀 Real-Time Chat Server running on http://localhost:${PORT}`);
+        console.log(`⚡ WebSocket persistent gateway ready for connections`);
+        console.log(`📁 Static files served at http://localhost:${PORT}/uploads`);
+        console.log(`=======================================================`);
+      });
+    }
   } catch (err) {
     console.error('Fatal Server Startup Error:', err);
-    process.exit(1);
+    if (!process.env.VERCEL) {
+      process.exit(1);
+    }
   }
 };
 
 startServer();
 
+export default server;
 export { app, server, io };

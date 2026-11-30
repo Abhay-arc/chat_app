@@ -3,7 +3,12 @@ import crypto from 'crypto';
 import { store } from '../data/store.js';
 import { signToken, verifyToken } from '../utils/jwt.js';
 
-const getClientUrl = () => process.env.CLIENT_URL || 'http://localhost:5173';
+const getClientUrl = (req) => {
+  if (process.env.VERCEL && req?.get?.('host')) {
+    return `${req.protocol || 'https'}://${req.get('host')}`;
+  }
+  return (process.env.CLIENT_URL || 'http://localhost:5173').replace(/\/+$/, '');
+};
 
 const getGoogleCallbackUrl = (req) => {
   if (process.env.GOOGLE_CALLBACK_URL?.trim()) {
@@ -154,7 +159,7 @@ const renderPopupResultHtml = ({ clientUrl, token = '', error = '' }) => {
 export const googleAuthStart = (req, res) => {
   const clientId = process.env.GOOGLE_CLIENT_ID?.trim();
   const clientSecret = process.env.GOOGLE_CLIENT_SECRET?.trim();
-  const clientUrl = getClientUrl();
+  const clientUrl = getClientUrl(req);
 
   if (!clientId || !clientSecret) {
     return res.redirect(`${clientUrl}/#/login?oauth_error=google_not_configured`);
@@ -180,7 +185,7 @@ export const googleAuthStart = (req, res) => {
 };
 
 export const googleAuthCallback = async (req, res, next) => {
-  const clientUrl = getClientUrl();
+  const clientUrl = getClientUrl(req);
 
   try {
     const { code, state, error } = req.query;

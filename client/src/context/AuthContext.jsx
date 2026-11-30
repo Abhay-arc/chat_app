@@ -1,6 +1,7 @@
 import React, { createContext, useContext, useState, useEffect, useCallback } from 'react';
 import {
   apiClient,
+  API_ORIGIN,
   getStoredToken,
   setStoredToken,
   clearStoredToken,
@@ -160,13 +161,13 @@ export const AuthProvider = ({ children }) => {
     const top = window.screenY + (window.outerHeight - height) / 2;
 
     const popup = window.open(
-      '/api/auth/google?mode=popup',
+      `${API_ORIGIN}/api/auth/google?mode=popup`,
       'teamspace_google_oauth',
       `width=${width},height=${height},left=${left},top=${top},resizable=yes,scrollbars=yes`
     );
 
     if (!popup || popup.closed) {
-      window.location.href = '/api/auth/google?mode=redirect';
+      window.location.href = `${API_ORIGIN}/api/auth/google?mode=redirect`;
     }
   };
 

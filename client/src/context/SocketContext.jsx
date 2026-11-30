@@ -1,5 +1,6 @@
 import React, { createContext, useContext, useState, useEffect, useRef, useCallback } from 'react';
 import { io } from 'socket.io-client';
+import { API_ORIGIN } from '../api/client.js';
 import { useAuth } from './AuthContext.jsx';
 import { startCallRing, stopCallRing } from '../utils/audio.js';
 
@@ -238,10 +239,10 @@ export const SocketProvider = ({ children }) => {
       return undefined;
     }
 
-    const socketUrl = window.location.origin;
+    const socketUrl = API_ORIGIN || window.location.origin;
     const socketInstance = io(socketUrl, {
       auth: { token },
-      transports: ['websocket', 'polling'],
+      transports: import.meta.env.PROD ? ['websocket'] : ['websocket', 'polling'],
       reconnection: true,
       reconnectionAttempts: 10,
       reconnectionDelay: 1000,
