@@ -74,7 +74,7 @@ export const SignupPage = ({ onSwitchToLogin }) => {
       <div>
         <h2 className="text-2xl font-bold text-white tracking-tight">Create your account</h2>
         <p className="text-xs text-slate-400 mt-1">
-          Join your team on PulseChat and start collaborating in real-time.
+          Join your team on Team Space and start collaborating in real-time.
         </p>
       </div>
 
@@ -241,7 +241,7 @@ export const SignupPage = ({ onSwitchToLogin }) => {
           ) : (
             <>
               <UserPlus className="w-4 h-4" />
-              <span>Create Pulse Account</span>
+              <span>Create Team Space Account</span>
               <ArrowRight className="w-4 h-4 ml-1" />
             </>
           )}

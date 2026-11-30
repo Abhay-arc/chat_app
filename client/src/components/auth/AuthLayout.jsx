@@ -17,7 +17,7 @@ export const AuthLayout = ({ children, isLogin, onToggleMode }) => {
               <Zap className="w-6 h-6" />
             </div>
             <div>
-              <span className="text-xl font-bold tracking-tight text-white block">PulseChat</span>
+              <span className="text-xl font-bold tracking-tight text-white block">Team Space</span>
               <span className="text-[11px] font-medium text-indigo-400">Team Collaboration Platform</span>
             </div>
           </div>
@@ -114,7 +114,7 @@ export const AuthLayout = ({ children, isLogin, onToggleMode }) => {
 
         {/* Footer */}
         <div className="relative z-10 text-xs text-slate-500 flex items-center justify-between border-t border-slate-800/80 pt-4">
-          <span>PulseChat Collaboration Platform</span>
+          <span>Team Space Collaboration Platform</span>
           <span>Deployment: Persistent WebSockets</span>
         </div>
       </div>
@@ -128,7 +128,7 @@ export const AuthLayout = ({ children, isLogin, onToggleMode }) => {
               <Zap className="w-5 h-5" />
             </div>
             <div>
-              <span className="text-lg font-bold text-white block">PulseChat</span>
+              <span className="text-lg font-bold text-white block">Team Space</span>
               <span className="text-xs text-indigo-400">Team Collaboration Platform</span>
             </div>
           </div>

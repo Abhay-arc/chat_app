@@ -1,6 +1,6 @@
-# 🍃 MongoDB Atlas Cloud Setup Guide for PulseChat
+# 🍃 MongoDB Atlas Cloud Setup Guide for Team Space
 
-This guide walks you through connecting your **PulseChat** application to a free, cloud-hosted **MongoDB Atlas** cluster in under 3 minutes.
+This guide walks you through connecting your **Team Space** application to a free, cloud-hosted **MongoDB Atlas** cluster in under 3 minutes.
 
 ---
 
@@ -43,18 +43,18 @@ This guide walks you through connecting your **PulseChat** application to a free
 3. Select **Drivers** (Node.js).
 4. Copy the connection string format:
    ```
-   mongodb+srv://<username>:<password>@cluster0.abcde.mongodb.net/pulsechat?retryWrites=true&w=majority
+   mongodb+srv://<username>:<password>@cluster0.abcde.mongodb.net/teamspace?retryWrites=true&w=majority
    ```
-5. Replace `<username>` and `<password>` with your created database credentials, and set the database name to `/pulsechat`.
+5. Replace `<username>` and `<password>` with your created database credentials, and set the database name to `/teamspace`.
 
 ---
 
-## 🔌 Two Ways to Connect PulseChat to MongoDB Atlas
+## 🔌 Two Ways to Connect Team Space to MongoDB Atlas
 
 ### Option A: Via `server/.env` File (Permanent)
 Open `server/.env` and paste your URI:
 ```env
-MONGODB_URI=mongodb+srv://pulseadmin:PulseSecret2026!@cluster0.abcde.mongodb.net/pulsechat?retryWrites=true&w=majority
+MONGODB_URI=mongodb+srv://pulseadmin:PulseSecret2026!@cluster0.abcde.mongodb.net/teamspace?retryWrites=true&w=majority
 ```
 Restart the server:
 ```bash
@@ -69,7 +69,7 @@ The server will output:
 
 ---
 
-### Option B: Directly from the PulseChat UI (Live on the Fly)
+### Option B: Directly from the Team Space UI (Live on the Fly)
 1. Open [http://localhost:5173/](http://localhost:5173/) in your browser.
 2. Sign in (or use 1-Click Demo Login).
 3. Click your **Profile avatar** at the bottom-left of the sidebar to open **Edit Profile & Settings**.
@@ -87,7 +87,7 @@ npm run test:atlas
 ```
 Or pass your connection string directly:
 ```bash
-npm run test:atlas -- "mongodb+srv://pulseadmin:PulseSecret2026!@cluster0.abcde.mongodb.net/pulsechat"
+npm run test:atlas -- "mongodb+srv://pulseadmin:PulseSecret2026!@cluster0.abcde.mongodb.net/teamspace"
 ```
 
 Output:
@@ -99,12 +99,12 @@ Connecting to: mongodb+srv://pulseadmin:****@cluster0...
 
 ✅ Connection Successful! 🚀
 - Response Latency: 142ms
-- Database Name: pulsechat
+- Database Name: teamspace
 - Ready State: 1 (Connected)
 
 Verifying Cloud Read & Write permissions...
 - Inserted test document ID: 671ca...
-- Retrieved test document: app="PulseChat"
+- Retrieved test document: app="Team Space"
 - Cleaned up test document. Read/Write confirmed!
 
 🎉 Your MongoDB Atlas cluster is 100% Cloud Ready!

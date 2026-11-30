@@ -47,7 +47,7 @@ export const Sidebar = ({ onOpenCreateChannel, onOpenNewDM, onOpenSearch, onOpen
           </div>
           <div>
             <div className="text-sm font-bold text-white flex items-center gap-1">
-              Pulse Workspace
+              Team Space
             </div>
             <div className="text-[10px] text-emerald-400 flex items-center gap-1 font-medium">
               <span className="w-1.5 h-1.5 rounded-full bg-emerald-500 animate-pulse" />

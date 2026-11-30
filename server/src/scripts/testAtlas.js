@@ -18,7 +18,7 @@ const testAtlasConnection = async () => {
   if (!uri || !uri.trim()) {
     console.error('❌ Error: No MongoDB Atlas URI provided!');
     console.log('\nUsage:');
-    console.log('  node src/scripts/testAtlas.js "mongodb+srv://<user>:<password>@cluster.mongodb.net/pulsechat"');
+    console.log('  node src/scripts/testAtlas.js "mongodb+srv://<user>:<password>@cluster.mongodb.net/teamspace"');
     console.log('  Or define MONGODB_URI=... in server/.env\n');
     console.log('💡 How to get your free MongoDB Atlas URI:');
     console.log('  1. Go to https://www.mongodb.com/cloud/atlas and create a free M0 cluster');
@@ -48,7 +48,7 @@ const testAtlasConnection = async () => {
     // Verify Read/Write permissions
     console.log('\nVerifying Cloud Read & Write permissions...');
     const testCollection = mongoose.connection.collection('_atlas_diagnostic_test');
-    const testDoc = { timestamp: new Date(), app: 'PulseChat', test: true };
+    const testDoc = { timestamp: new Date(), app: 'Team Space', test: true };
     const insertRes = await testCollection.insertOne(testDoc);
     console.log(`- Inserted test document ID: ${insertRes.insertedId}`);
 
@@ -68,7 +68,7 @@ const testAtlasConnection = async () => {
     console.log('  1. Network Access (IP Whitelist): In Atlas, go to "Network Access" and ensure 0.0.0.0/0 is whitelisted.');
     console.log('  2. Credentials: Check if username and password in the connection string are correct.');
     console.log('  3. Special characters in password: URL-encode characters like @, :, /, # (e.g. use %40 for @).');
-    console.log('  4. Database name: Ensure the URI includes the database name (e.g. ...mongodb.net/pulsechat?retryWrites=true).');
+    console.log('  4. Database name: Ensure the URI includes the database name (e.g. ...mongodb.net/teamspace?retryWrites=true).');
     process.exit(1);
   }
 };

@@ -50,7 +50,7 @@ const ChatAppContent = () => {
     return (
       <div className="h-screen w-screen flex flex-col items-center justify-center bg-[#0a0c13] text-slate-400">
         <div className="w-10 h-10 border-2 border-indigo-500/30 border-t-indigo-500 rounded-full animate-spin mb-3" />
-        <span className="text-xs font-medium">Connecting to Pulse Workspace...</span>
+        <span className="text-xs font-medium">Connecting to Team Space...</span>
       </div>
     );
   }

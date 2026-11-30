@@ -55,7 +55,7 @@ export const AuthModal = () => {
           <div className="inline-flex items-center justify-center w-12 h-12 rounded-xl bg-gradient-to-tr from-indigo-600 to-violet-500 text-white shadow-lg shadow-indigo-500/25 mb-3">
             <Zap className="w-6 h-6" />
           </div>
-          <h1 className="text-2xl sm:text-3xl font-bold tracking-tight text-white">PulseChat</h1>
+          <h1 className="text-2xl sm:text-3xl font-bold tracking-tight text-white">Team Space</h1>
           <p className="text-sm text-slate-400 mt-1">Real-Time Team Collaboration & WebSocket Messaging</p>
         </div>
 
@@ -194,7 +194,7 @@ export const AuthModal = () => {
               <span className="inline-block w-4 h-4 border-2 border-white/30 border-t-white rounded-full animate-spin" />
             ) : (
               <>
-                {isLogin ? 'Sign In to Workspace' : 'Create Pulse Account'}
+                {isLogin ? 'Sign In to Workspace' : 'Create Team Space Account'}
                 <ArrowRight className="w-4 h-4" />
               </>
             )}

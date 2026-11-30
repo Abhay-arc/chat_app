@@ -1,4 +1,4 @@
-# PulseChat • Real-Time Chat & Team Collaboration Platform
+# Team Space • Real-Time Chat & Team Collaboration Platform
 
 > **Intermediate • 60-75 hours build equivalent • Slack/Discord-grade architecture**  
 > Built with **React 18 (Vite) + Tailwind CSS**, **Node.js + Express**, **Socket.io + @socket.io/redis-adapter**, **JWT Authentication**, and **Mongoose / In-Memory resilient data store**.
@@ -7,7 +7,7 @@
 
 ## 📸 Overview & Architectural Architecture
 
-PulseChat is an enterprise-grade team collaboration platform featuring live messaging, direct messages, group channels, file and image sharing, typing indicators, presence tracking, read receipts, threaded replies, emoji reactions, pinned messages, full-text history search, and 1-on-1 WebRTC audio/video calling.
+Team Space is an enterprise-grade team collaboration platform featuring live messaging, direct messages, group channels, file and image sharing, typing indicators, presence tracking, read receipts, threaded replies, emoji reactions, pinned messages, full-text history search, and 1-on-1 WebRTC audio/video calling.
 
 ```mermaid
 graph TD
@@ -134,7 +134,7 @@ JWT_SECRET=supersecret_realtime_chat_jwt_key_2026
 JWT_EXPIRES_IN=7d
 
 # MongoDB Atlas Cloud URI (See ATLAS_SETUP_GUIDE.md):
-# e.g. mongodb+srv://<username>:<password>@cluster0.mongodb.net/pulsechat?retryWrites=true&w=majority
+# e.g. mongodb+srv://<username>:<password>@cluster0.mongodb.net/teamspace?retryWrites=true&w=majority
 MONGODB_URI=
 
 # Optional: Enable multi-instance horizontal scaling with Upstash Redis:
@@ -256,4 +256,4 @@ real_time_chat_app/
 
 ## 🏆 Summary
 
-PulseChat delivers a complete, production-ready, beautifully designed real-time team collaboration platform built strictly following modern JavaScript, CSS, React hooks, and Express architectures.
+Team Space delivers a complete, production-ready, beautifully designed real-time team collaboration platform built strictly following modern JavaScript, CSS, React hooks, and Express architectures.

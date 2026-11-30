@@ -237,7 +237,7 @@ export const ProfileModal = ({ isOpen, onClose }) => {
                     </span>
                     <button
                       type="button"
-                      onClick={() => setAtlasUri('mongodb://127.0.0.1:27017/pulsechat')}
+                      onClick={() => setAtlasUri('mongodb://127.0.0.1:27017/teamspace')}
                       className="text-[10px] text-indigo-400 hover:text-indigo-300 font-semibold cursor-pointer underline"
                     >
                       Use Local MongoDB URI
@@ -245,7 +245,7 @@ export const ProfileModal = ({ isOpen, onClose }) => {
                   </div>
                   <input
                     type="text"
-                    placeholder="mongodb+srv://<user>:<password>@cluster0.mongodb.net/pulsechat"
+                    placeholder="mongodb+srv://<user>:<password>@cluster0.mongodb.net/teamspace"
                     value={atlasUri}
                     onChange={(e) => setAtlasUri(e.target.value)}
                     className="w-full px-2.5 py-1.5 rounded-lg bg-slate-900 border border-slate-700 text-[11px] text-white focus:outline-none focus:border-indigo-500 placeholder-slate-600"
