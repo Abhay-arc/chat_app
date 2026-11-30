@@ -7,7 +7,7 @@
 
 ## 📸 Overview & Architectural Architecture
 
-Team Space is an enterprise-grade team collaboration platform featuring live messaging, direct messages, group channels, file and image sharing, typing indicators, presence tracking, read receipts, threaded replies, emoji reactions, pinned messages, full-text history search, and 1-on-1 WebRTC audio/video calling.
+Team Space is an enterprise-grade team collaboration platform featuring live messaging, direct messages, group channels, file and image sharing, typing indicators, presence tracking, read receipts, threaded replies, emoji reactions, pinned messages, full-text history search, and 1-on-1 WebRTC audio/video calling.It is a full-stack web application.
 
 ```mermaid
 graph TD
