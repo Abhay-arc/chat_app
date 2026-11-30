@@ -1,4 +1,5 @@
 import React, { useState } from 'react';
+import { UserAvatar } from '../common/UserAvatar.jsx';
 import {
   Zap,
   MessageSquare,
@@ -17,8 +18,7 @@ const INITIAL_SANDBOX_MESSAGES = {
     {
       id: 'm1',
       author: 'Angel',
-      avatar:
-        'https://images.unsplash.com/photo-1494790108377-be9c29b29330?w=100&auto=format&fit=crop&q=80',
+      avatar: '',
       time: '11:42 AM',
       text: 'Just shipped Mongoose persistence & WebRTC media streams! 🚀',
       own: false,
@@ -30,8 +30,7 @@ const INITIAL_SANDBOX_MESSAGES = {
     {
       id: 'm2',
       author: 'Abhay',
-      avatar:
-        'https://images.unsplash.com/photo-1535713875002-d1d0cf377fde?w=100&auto=format&fit=crop&q=80',
+      avatar: '',
       time: '11:43 AM',
       text: 'Try clicking a reaction or typing a message below — everything updates live.',
       own: true,
@@ -42,8 +41,7 @@ const INITIAL_SANDBOX_MESSAGES = {
     {
       id: 'd1',
       author: 'Chetanya',
-      avatar:
-        'https://images.unsplash.com/photo-1570295999919-56ceb5ecca61?w=100&auto=format&fit=crop&q=80',
+      avatar: '',
       time: '10:15 AM',
       text: 'Updated Team Space glassmorphism cards & interactive Google OAuth flow ✨',
       own: false,
@@ -113,8 +111,7 @@ export const AuthLayout = ({ children, isLogin, onToggleMode }) => {
     const newMsg = {
       id: 'you_' + Date.now(),
       author: 'You (Preview)',
-      avatar:
-        'https://images.unsplash.com/photo-1570295999919-56ceb5ecca61?w=100&auto=format&fit=crop&q=80',
+      avatar: '',
       time: 'Just now',
       text: draft.trim(),
       own: true,
@@ -231,10 +228,10 @@ export const AuthLayout = ({ children, isLogin, onToggleMode }) => {
                 <div className="space-y-2.5 max-h-52 overflow-y-auto pr-1">
                   {sandboxMessages[activeTab].map((msg) => (
                     <div key={msg.id} className="flex items-start gap-2.5">
-                      <img
+                      <UserAvatar
                         src={msg.avatar}
-                        alt={msg.author}
-                        className="w-7 h-7 rounded-full object-cover shrink-0"
+                        name={msg.author}
+                        className="w-7 h-7 rounded-full text-[10px] shrink-0"
                       />
                       <div
                         className={`flex-1 p-2.5 rounded-xl border text-xs ${

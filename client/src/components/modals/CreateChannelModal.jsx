@@ -2,6 +2,7 @@ import React, { useState, useEffect } from 'react';
 import { useChat } from '../../context/ChatContext.jsx';
 import { useAuth } from '../../context/AuthContext.jsx';
 import { apiClient } from '../../api/client.js';
+import { UserAvatar } from '../common/UserAvatar.jsx';
 import { Hash, X, Plus, Check } from 'lucide-react';
 
 export const CreateChannelModal = ({ isOpen, onClose }) => {
@@ -135,7 +136,7 @@ export const CreateChannelModal = ({ isOpen, onClose }) => {
                     }`}
                   >
                     <div className="flex items-center gap-2">
-                      <img src={u.avatarUrl} alt={u.name} className="w-6 h-6 rounded-full object-cover" />
+                      <UserAvatar src={u.avatarUrl} name={u.name} className="w-6 h-6 rounded-full text-[10px]" />
                       <span className="text-xs font-medium text-slate-200">{u.name}</span>
                     </div>
                     <div

@@ -2,6 +2,7 @@ import React, { useState, useEffect } from 'react';
 import { useChat } from '../../context/ChatContext.jsx';
 import { useSocket } from '../../context/SocketContext.jsx';
 import { apiClient } from '../../api/client.js';
+import { UserAvatar } from '../common/UserAvatar.jsx';
 import { MessageSquarePlus, X, Search } from 'lucide-react';
 
 export const NewDMModal = ({ isOpen, onClose }) => {
@@ -89,7 +90,7 @@ export const NewDMModal = ({ isOpen, onClose }) => {
                 >
                   <div className="flex items-center gap-3">
                     <div className="relative">
-                      <img src={u.avatarUrl} alt={u.name} className="w-9 h-9 rounded-full object-cover" />
+                      <UserAvatar src={u.avatarUrl} name={u.name} className="w-9 h-9 rounded-full text-xs" />
                       <span
                         className={`absolute bottom-0 right-0 w-2.5 h-2.5 rounded-full ring-2 ring-slate-950 ${
                           isOnline ? 'bg-emerald-500' : 'bg-slate-500'

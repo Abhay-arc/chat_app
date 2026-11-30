@@ -2,6 +2,7 @@ import React from 'react';
 import { useChat } from '../../context/ChatContext.jsx';
 import { formatTime, formatDateHeader } from '../../utils/formatters.js';
 import { Pin, X, Trash2 } from 'lucide-react';
+import { UserAvatar } from '../common/UserAvatar.jsx';
 
 export const PinnedDrawer = ({ isOpen, onClose }) => {
   const { pinnedMessages, togglePin, activeConversation } = useChat();
@@ -39,10 +40,10 @@ export const PinnedDrawer = ({ isOpen, onClose }) => {
             >
               <div className="flex items-center justify-between mb-2">
                 <div className="flex items-center gap-2">
-                  <img
+                  <UserAvatar
                     src={msg.sender?.avatarUrl}
-                    alt={msg.sender?.name}
-                    className="w-5 h-5 rounded-full object-cover"
+                    name={msg.sender?.name}
+                    className="w-5 h-5 rounded-full text-[9px]"
                   />
                   <span className="font-semibold text-slate-200">{msg.sender?.name}</span>
                 </div>

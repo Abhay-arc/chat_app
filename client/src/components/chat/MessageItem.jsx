@@ -1,6 +1,7 @@
 import React, { useState } from 'react';
 import { useAuth } from '../../context/AuthContext.jsx';
 import { useChat } from '../../context/ChatContext.jsx';
+import { UserAvatar } from '../common/UserAvatar.jsx';
 import { formatTime } from '../../utils/formatters.js';
 import {
   Smile,
@@ -88,13 +89,10 @@ export const MessageItem = ({ message, onReply, isLastMessage }) => {
 
       {/* Sender Avatar */}
       <div className="shrink-0 mt-0.5">
-        <img
-          src={
-            message.sender?.avatarUrl ||
-            `https://api.dicebear.com/7.x/avataaars/svg?seed=${message.sender?.name || 'User'}`
-          }
-          alt={message.sender?.name || 'User'}
-          className="w-8 h-8 rounded-full object-cover ring-1 ring-slate-800"
+        <UserAvatar
+          src={message.sender?.avatarUrl}
+          name={message.sender?.name || 'User'}
+          className="w-8 h-8 rounded-full text-xs ring-1 ring-slate-800"
         />
       </div>
 

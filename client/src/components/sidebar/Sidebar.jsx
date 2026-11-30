@@ -2,6 +2,7 @@ import React, { useState, useMemo } from 'react';
 import { useChat } from '../../context/ChatContext.jsx';
 import { useAuth } from '../../context/AuthContext.jsx';
 import { useSocket } from '../../context/SocketContext.jsx';
+import { UserAvatar } from '../common/UserAvatar.jsx';
 import {
   Hash,
   Plus,
@@ -163,10 +164,10 @@ export const Sidebar = ({ onOpenCreateChannel, onOpenNewDM, onOpenSearch, onOpen
                 >
                   <div className="flex items-center gap-2 truncate">
                     <div className="relative shrink-0">
-                      <img
-                        src={recipient.avatarUrl || `https://api.dicebear.com/7.x/avataaars/svg?seed=${recipient.name}`}
-                        alt={recipient.name}
-                        className="w-5 h-5 rounded-full object-cover"
+                      <UserAvatar
+                        src={recipient.avatarUrl}
+                        name={recipient.name}
+                        className="w-5 h-5 rounded-full text-[9px]"
                       />
                       <span
                         className={`absolute -bottom-0.5 -right-0.5 w-2 h-2 rounded-full ring-2 ring-[#0e111a] ${
@@ -196,10 +197,10 @@ export const Sidebar = ({ onOpenCreateChannel, onOpenNewDM, onOpenSearch, onOpen
           className="flex items-center gap-2.5 text-left flex-1 min-w-0 mr-2 hover:opacity-80 transition-opacity cursor-pointer"
         >
           <div className="relative shrink-0">
-            <img
-              src={user?.avatarUrl || `https://api.dicebear.com/7.x/avataaars/svg?seed=${user?.name}`}
-              alt={user?.name}
-              className="w-8 h-8 rounded-full object-cover ring-2 ring-indigo-500/40"
+            <UserAvatar
+              src={user?.avatarUrl}
+              name={user?.name}
+              className="w-8 h-8 rounded-full text-xs ring-2 ring-indigo-500/40"
             />
             <span
               className={`absolute bottom-0 right-0 w-2.5 h-2.5 rounded-full ring-2 ring-slate-950 ${

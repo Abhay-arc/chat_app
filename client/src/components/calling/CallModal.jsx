@@ -1,5 +1,6 @@
 import React, { useState, useEffect, useRef } from 'react';
 import { useSocket } from '../../context/SocketContext.jsx';
+import { UserAvatar } from '../common/UserAvatar.jsx';
 import {
   Phone,
   PhoneOff,
@@ -81,10 +82,10 @@ export const CallModal = () => {
           <div className="absolute top-0 left-0 right-0 h-1 bg-gradient-to-r from-emerald-500 via-indigo-500 to-emerald-500 animate-pulse" />
 
           <div className="relative mx-auto w-20 h-20 mb-4">
-            <img
+            <UserAvatar
               src={incomingCall.callerAvatar}
-              alt={incomingCall.callerName}
-              className="w-20 h-20 rounded-full object-cover ring-4 ring-indigo-500/50 shadow-xl"
+              name={incomingCall.callerName}
+              className="w-20 h-20 rounded-full text-2xl ring-4 ring-indigo-500/50 shadow-xl"
             />
             <span className="absolute bottom-0 right-0 w-5 h-5 rounded-full bg-emerald-500 ring-4 ring-slate-950 flex items-center justify-center">
               <Phone className="w-2.5 h-2.5 text-white" />

@@ -1,6 +1,7 @@
 import React, { useState } from 'react';
 import { useAuth } from '../../context/AuthContext.jsx';
 import { GoogleAuthButton } from './GoogleAuthButton.jsx';
+import { UserAvatar } from '../common/UserAvatar.jsx';
 import { Mail, Lock, Eye, EyeOff, LogIn, ArrowRight, Sparkles, AlertCircle } from 'lucide-react';
 
 export const LoginPage = ({ onSwitchToSignup }) => {
@@ -76,10 +77,10 @@ export const LoginPage = ({ onSwitchToSignup }) => {
                 disabled={loading}
                 className="flex flex-col items-center p-2 rounded-xl bg-slate-850 hover:bg-indigo-600/20 hover:border-indigo-500/50 hover:-translate-y-0.5 border border-slate-700/60 transition-all text-left group cursor-pointer"
               >
-                <img
+                <UserAvatar
                   src={account.avatarUrl}
-                  alt={account.name}
-                  className="w-8 h-8 rounded-full mb-1 object-cover ring-2 ring-slate-700 group-hover:ring-indigo-500 transition-all"
+                  name={account.name}
+                  className="w-8 h-8 rounded-full mb-1 text-[11px] ring-2 ring-slate-700 group-hover:ring-indigo-500 transition-all"
                 />
                 <span className="text-xs font-semibold text-slate-200 group-hover:text-white truncate w-full text-center">
                   {account.name.split(' ')[0]}

@@ -3,6 +3,7 @@ import { useAuth } from '../../context/AuthContext.jsx';
 import { useSocket } from '../../context/SocketContext.jsx';
 import { User, X, Camera, Smile, Check, Database, HardDrive, Cloud, ExternalLink, Loader2 } from 'lucide-react';
 import { apiClient } from '../../api/client.js';
+import { UserAvatar } from '../common/UserAvatar.jsx';
 
 export const ProfileModal = ({ isOpen, onClose }) => {
   const { user, updateProfile } = useAuth();
@@ -128,10 +129,10 @@ export const ProfileModal = ({ isOpen, onClose }) => {
         <form onSubmit={handleSave} className="space-y-4">
           {/* Avatar preview */}
           <div className="flex items-center gap-4">
-            <img
+            <UserAvatar
               src={avatarUrl || user?.avatarUrl}
-              alt={user?.name}
-              className="w-14 h-14 rounded-2xl object-cover ring-2 ring-indigo-500/50"
+              name={name || user?.name}
+              className="w-14 h-14 rounded-2xl text-lg ring-2 ring-indigo-500/50"
             />
             <div className="flex-1">
               <label className="block text-xs font-medium text-slate-300 mb-1">Avatar Image URL</label>

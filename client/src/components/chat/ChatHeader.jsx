@@ -2,6 +2,7 @@ import React from 'react';
 import { useChat } from '../../context/ChatContext.jsx';
 import { useAuth } from '../../context/AuthContext.jsx';
 import { useSocket } from '../../context/SocketContext.jsx';
+import { UserAvatar } from '../common/UserAvatar.jsx';
 import {
   Hash,
   Phone,
@@ -61,10 +62,10 @@ export const ChatHeader = ({ onTogglePinned, onOpenSearch, pinnedCount }) => {
           </div>
         ) : (
           <div className="relative">
-            <img
-              src={recipient?.avatarUrl || `https://api.dicebear.com/7.x/avataaars/svg?seed=${recipient?.name}`}
-              alt={recipient?.name}
-              className="w-8 h-8 rounded-full object-cover"
+            <UserAvatar
+              src={recipient?.avatarUrl}
+              name={recipient?.name}
+              className="w-8 h-8 rounded-full text-xs"
             />
             <span
               className={`absolute bottom-0 right-0 w-2 h-2 rounded-full ring-2 ring-[#10131d] ${

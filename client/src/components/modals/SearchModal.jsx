@@ -3,6 +3,7 @@ import { useChat } from '../../context/ChatContext.jsx';
 import { apiClient } from '../../api/client.js';
 import { formatTime, formatDateHeader } from '../../utils/formatters.js';
 import { Search, X, MessageSquare, ArrowRight } from 'lucide-react';
+import { UserAvatar } from '../common/UserAvatar.jsx';
 
 export const SearchModal = ({ isOpen, onClose }) => {
   const { setActiveConversationId } = useChat();
@@ -94,10 +95,10 @@ export const SearchModal = ({ isOpen, onClose }) => {
                   <span>{formatTime(msg.createdAt)}</span>
                 </div>
                 <div className="flex items-start gap-2.5">
-                  <img
+                  <UserAvatar
                     src={msg.sender?.avatarUrl}
-                    alt={msg.sender?.name}
-                    className="w-6 h-6 rounded-full object-cover mt-0.5"
+                    name={msg.sender?.name}
+                    className="w-6 h-6 rounded-full text-[10px] mt-0.5"
                   />
                   <div className="flex-1">
                     <span className="text-xs font-semibold text-slate-200 mr-2">
