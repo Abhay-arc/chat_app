@@ -58,7 +58,7 @@ graph TD
 |---|---|
 | **Dedicated Login & Signup Pages** | Split-screen visual landing with real-time feature mockup, password strength meter, interactive avatar picker, show/hide password toggle, and hash deep-linking (`#/login`, `#/signup`). |
 | **Authentication & Presence** | JWT auth, auto-generated avatars, custom status messages (`"Reviewing comps 🎨"`), live status (Online / Away / Offline) synced over WebSockets. |
-| **Instant 1-Click Demo Team** | 4 pre-seeded team profiles (**Alice Johnson, Bob Smith, Charlie Davis, Diana Prince**) for instant 2-tab evaluation without typing passwords. |
+| **Instant 1-Click Demo Team** | 4 pre-seeded team profiles (**Angel, Abhay, Barbie, Chetanya**) for instant 2-tab evaluation without typing passwords. |
 | **Channels & Direct Messages** | Public/private team channels (`#general`, `#engineering`, `#random`), member management, and private 1-on-1 direct messaging. |
 | **Optimistic UI Delivery** | Immediate UI message updates with `pending` (clock/spinner) ➔ `sent` (single check) ➔ `delivered/read` (double blue check). |
 | **Reverse-Chronological Cursor Pagination** | REST endpoint `/api/conversations/:id/messages?before=&limit=30` loads older history smoothly as the user scrolls up. |
@@ -157,10 +157,10 @@ npm run dev
 ## 👥 Instant 2-Tab Testing (Evaluation Guide)
 
 1. Open **Tab 1** at `http://localhost:5173/`.
-2. Click **Alice Johnson** in the 1-Click Demo Team bar. Alice is now online!
+2. Click **Angel** in the 1-Click Demo Team bar. Angel is now online!
 3. Open an **Incognito / Private Window** (Tab 2) at `http://localhost:5173/`.
-4. Click **Bob Smith** in the Demo Team bar. Bob is now online!
-5. In Tab 1, observe Bob's avatar dot turn **green (Online)** in real-time.
+4. Click **Abhay** in the Demo Team bar. Abhay is now online!
+5. In Tab 1, observe Abhay's avatar dot turn **green (Online)** in real-time.
 6. In Tab 2, click `#general` and type a message. Observe the live typing indicator `"... is typing"` appear in Tab 1!
 7. Press Enter. Tab 1 receives the message instantly with an audio ping, and Tab 2 shows double checkmarks as soon as Tab 1 reads it.
 8. Click the phone or video icon in the Direct Message to test the WebRTC call modal!

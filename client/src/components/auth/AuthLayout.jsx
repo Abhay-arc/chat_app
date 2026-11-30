@@ -16,7 +16,7 @@ const INITIAL_SANDBOX_MESSAGES = {
   engineering: [
     {
       id: 'm1',
-      author: 'Alice Johnson',
+      author: 'Angel',
       avatar:
         'https://images.unsplash.com/photo-1494790108377-be9c29b29330?w=100&auto=format&fit=crop&q=80',
       time: '11:42 AM',
@@ -29,7 +29,7 @@ const INITIAL_SANDBOX_MESSAGES = {
     },
     {
       id: 'm2',
-      author: 'Bob Smith',
+      author: 'Abhay',
       avatar:
         'https://images.unsplash.com/photo-1535713875002-d1d0cf377fde?w=100&auto=format&fit=crop&q=80',
       time: '11:43 AM',
@@ -41,9 +41,9 @@ const INITIAL_SANDBOX_MESSAGES = {
   design: [
     {
       id: 'd1',
-      author: 'Diana Prince',
+      author: 'Chetanya',
       avatar:
-        'https://images.unsplash.com/photo-1580489944761-15a19d654956?w=100&auto=format&fit=crop&q=80',
+        'https://images.unsplash.com/photo-1570295999919-56ceb5ecca61?w=100&auto=format&fit=crop&q=80',
       time: '10:15 AM',
       text: 'Updated Team Space glassmorphism cards & interactive Google OAuth flow ✨',
       own: false,
