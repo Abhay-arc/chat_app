@@ -18,6 +18,7 @@ import conversationRoutes from './routes/conversationRoutes.js';
 import messageRoutes from './routes/messageRoutes.js';
 import uploadRoutes from './routes/uploadRoutes.js';
 import searchRoutes from './routes/searchRoutes.js';
+import callRoutes from './routes/callRoutes.js';
 
 dotenv.config();
 
@@ -207,6 +208,7 @@ app.use('/api/conversations', conversationRoutes);
 app.use('/api/messages', messageRoutes);
 app.use('/api/uploads', uploadRoutes);
 app.use('/api/search', searchRoutes);
+app.use('/api/calls', callRoutes);
 
 // 5. Error Handler
 app.use(errorHandler);

@@ -59,10 +59,16 @@ export const SocketProvider = ({ children }) => {
   const screenStreamRef = useRef(null);
   const remoteStreamRef = useRef(null);
   const peerSocketIdRef = useRef(null);
+  const peerUserIdRef = useRef(null);
+  const activeCallIdRef = useRef(null);
   const pendingIceCandidatesRef = useRef([]);
   const activeCallRef = useRef(null);
   const incomingCallRef = useRef(null);
   const mediaFlagsRef = useRef({ micMuted: false, videoOff: false, screenSharing: false });
+  const processedSignalIdsRef = useRef(new Set());
+  const signalQueueRef = useRef(Promise.resolve());
+  const signalEtagRef = useRef('');
+  const sessionStartTsRef = useRef(Date.now());
 
   useEffect(() => {
     activeCallRef.current = activeCall;
@@ -72,15 +78,50 @@ export const SocketProvider = ({ children }) => {
     incomingCallRef.current = incomingCall;
   }, [incomingCall]);
 
-  const emitMediaState = useCallback((nextFlags) => {
-    mediaFlagsRef.current = nextFlags;
-    if (socketRef.current && peerSocketIdRef.current) {
-      socketRef.current.emit('call:media-state', {
-        targetSocketId: peerSocketIdRef.current,
-        ...nextFlags,
-      });
+  const sendCallSignal = useCallback((eventType, targetUserId, targetSocketId, payload = {}) => {
+    const signalId = `sig_${Date.now()}_${Math.random().toString(36).slice(2, 8)}`;
+    const callId = payload.callId ?? activeCallIdRef.current ?? null;
+    const socketPayload = {
+      ...payload,
+      callId,
+      signalId,
+      targetUserId: targetUserId || undefined,
+      targetSocketId: targetSocketId || undefined,
+    };
+
+    if (socketRef.current && socketRef.current.connected) {
+      socketRef.current.emit(eventType, socketPayload);
+    }
+
+    if (targetUserId) {
+      signalQueueRef.current = signalQueueRef.current
+        .then(() =>
+          apiClient.post('/calls/signal', {
+            signalId,
+            type: eventType,
+            targetUserId,
+            data: {
+              ...payload,
+              callId,
+              fromSocketId: socketRef.current?.id || null,
+            },
+          })
+        )
+        .catch(() => {});
     }
   }, []);
+
+  const emitMediaState = useCallback(
+    (nextFlags) => {
+      mediaFlagsRef.current = nextFlags;
+      if (peerUserIdRef.current || peerSocketIdRef.current) {
+        sendCallSignal('call:media-state', peerUserIdRef.current, peerSocketIdRef.current, {
+          ...nextFlags,
+        });
+      }
+    },
+    [sendCallSignal]
+  );
 
   const cleanupCall = useCallback(() => {
     stopCallRing();
@@ -106,6 +147,8 @@ export const SocketProvider = ({ children }) => {
 
     remoteStreamRef.current = null;
     peerSocketIdRef.current = null;
+    peerUserIdRef.current = null;
+    activeCallIdRef.current = null;
     pendingIceCandidatesRef.current = [];
     mediaFlagsRef.current = { micMuted: false, videoOff: false, screenSharing: false };
 
@@ -206,11 +249,15 @@ export const SocketProvider = ({ children }) => {
     }
 
     pc.onicecandidate = (event) => {
-      const targetId = peerSocketIdRef.current || targetSocketId;
-      if (event.candidate && targetId && socketRef.current) {
-        socketRef.current.emit('webrtc:ice-candidate', {
-          targetSocketId: targetId,
-          candidate: event.candidate,
+      const targetSocket = peerSocketIdRef.current || targetSocketId;
+      const targetUser = peerUserIdRef.current;
+      if (event.candidate && (targetUser || targetSocket)) {
+        const candidateJson =
+          typeof event.candidate.toJSON === 'function'
+            ? event.candidate.toJSON()
+            : event.candidate;
+        sendCallSignal('webrtc:ice-candidate', targetUser, targetSocket, {
+          candidate: candidateJson,
         });
       }
     };
@@ -282,18 +329,182 @@ export const SocketProvider = ({ children }) => {
 
     peerConnectionRef.current = pc;
     return pc;
-  }, []);
+  }, [sendCallSignal]);
 
-  const sendOfferToPeer = useCallback(async (pc, targetSocketId) => {
-    const offer = await pc.createOffer();
-    await pc.setLocalDescription(offer);
-    if (socketRef.current && targetSocketId) {
-      socketRef.current.emit('webrtc:offer', {
-        targetSocketId,
-        offer: pc.localDescription,
-      });
-    }
-  }, []);
+  const sendOfferToPeer = useCallback(
+    async (pc, targetSocketId, targetUserId) => {
+      const offer = await pc.createOffer();
+      await pc.setLocalDescription(offer);
+      const targetUser = targetUserId || peerUserIdRef.current;
+      if (targetUser || targetSocketId) {
+        sendCallSignal('webrtc:offer', targetUser, targetSocketId, {
+          offer: {
+            type: pc.localDescription.type,
+            sdp: pc.localDescription.sdp,
+          },
+        });
+      }
+    },
+    [sendCallSignal]
+  );
+
+  const handleIncomingCallSignal = useCallback(
+    async (type, payload) => {
+      if (!payload) return;
+      if (payload.signalId) {
+        if (processedSignalIdsRef.current.has(payload.signalId)) return;
+        processedSignalIdsRef.current.add(payload.signalId);
+        if (processedSignalIdsRef.current.size > 400) {
+          const first = processedSignalIdsRef.current.values().next().value;
+          processedSignalIdsRef.current.delete(first);
+        }
+      }
+
+      if (type === 'call:incoming') {
+        if (activeCallRef.current) {
+          sendCallSignal('call:reject', payload.callerId, payload.callerSocketId, {
+            callId: payload.callId || null,
+          });
+          return;
+        }
+        if (incomingCallRef.current?.callId && incomingCallRef.current.callId === payload.callId) {
+          return;
+        }
+        startCallRing();
+        setIncomingCall(payload);
+        return;
+      }
+
+      // Ignore stale signals from previous calls when callId is present
+      if (
+        payload.callId &&
+        activeCallIdRef.current &&
+        payload.callId !== activeCallIdRef.current
+      ) {
+        return;
+      }
+
+      if (type === 'call:accepted') {
+        stopCallRing();
+        if (payload.responderSocketId) {
+          peerSocketIdRef.current = payload.responderSocketId;
+        }
+        if (payload.responderId) {
+          peerUserIdRef.current = payload.responderId;
+        }
+        setActiveCall((prev) =>
+          prev
+            ? {
+                ...prev,
+                status: 'connecting',
+                peerSocketId: payload.responderSocketId || prev.peerSocketId,
+              }
+            : null
+        );
+
+        try {
+          const pc = createPeerConnection(
+            payload.responderSocketId,
+            activeCallRef.current?.callType || 'video'
+          );
+          await sendOfferToPeer(
+            pc,
+            payload.responderSocketId,
+            payload.responderId || peerUserIdRef.current
+          );
+          emitMediaState(mediaFlagsRef.current);
+        } catch (err) {
+          console.error('[WebRTC] Offer creation error:', err);
+          setCallError('Failed to start WebRTC peer connection.');
+        }
+        return;
+      }
+
+      if (type === 'webrtc:offer' && payload.offer) {
+        try {
+          if (payload.fromSocketId) peerSocketIdRef.current = payload.fromSocketId;
+          if (payload.fromUserId) peerUserIdRef.current = payload.fromUserId;
+          const pc = createPeerConnection(
+            payload.fromSocketId,
+            activeCallRef.current?.callType || 'video'
+          );
+          await pc.setRemoteDescription(new RTCSessionDescription(payload.offer));
+          await flushIceCandidates(pc);
+
+          const answer = await pc.createAnswer();
+          await pc.setLocalDescription(answer);
+          sendCallSignal('webrtc:answer', peerUserIdRef.current, peerSocketIdRef.current, {
+            answer: {
+              type: pc.localDescription.type,
+              sdp: pc.localDescription.sdp,
+            },
+          });
+          emitMediaState(mediaFlagsRef.current);
+        } catch (err) {
+          console.error('[WebRTC] Failed handling offer:', err);
+          setCallError('Failed to negotiate incoming WebRTC stream.');
+        }
+        return;
+      }
+
+      if (type === 'webrtc:answer' && payload.answer) {
+        try {
+          const pc = peerConnectionRef.current;
+          if (!pc) return;
+          await pc.setRemoteDescription(new RTCSessionDescription(payload.answer));
+          await flushIceCandidates(pc);
+        } catch (err) {
+          console.error('[WebRTC] Failed handling answer:', err);
+        }
+        return;
+      }
+
+      if (type === 'webrtc:ice-candidate' && payload.candidate) {
+        try {
+          const pc = peerConnectionRef.current;
+          if (pc && pc.remoteDescription) {
+            await pc.addIceCandidate(new RTCIceCandidate(payload.candidate));
+          } else {
+            pendingIceCandidatesRef.current.push(payload.candidate);
+          }
+        } catch (err) {
+          console.warn('[WebRTC] Failed adding ICE candidate:', err);
+        }
+        return;
+      }
+
+      if (type === 'call:media-state') {
+        setRemoteMediaState({
+          micMuted: !!payload.micMuted,
+          videoOff: !!payload.videoOff,
+          screenSharing: !!payload.screenSharing,
+        });
+        return;
+      }
+
+      if (type === 'call:rejected' || type === 'call:ended') {
+        if (
+          payload.callId &&
+          incomingCallRef.current?.callId &&
+          payload.callId === incomingCallRef.current.callId
+        ) {
+          cleanupCall();
+          return;
+        }
+        if (activeCallRef.current || !payload.callId) {
+          cleanupCall();
+        }
+      }
+    },
+    [
+      cleanupCall,
+      createPeerConnection,
+      emitMediaState,
+      flushIceCandidates,
+      sendCallSignal,
+      sendOfferToPeer,
+    ]
+  );
 
   // Load dynamic ICE/TURN servers & initialize Socket connection with JWT token handshake
   useEffect(() => {
@@ -371,98 +582,37 @@ export const SocketProvider = ({ children }) => {
       });
     });
 
-    // WebRTC Calling Signaling
+    // WebRTC Calling Signaling (Socket.IO real-time path)
     socketInstance.on('call:incoming', (callData) => {
-      console.log('[Socket] Incoming call:', callData);
-      if (activeCallRef.current) {
-        // Busy on another call
-        socketInstance.emit('call:reject', { callerSocketId: callData.callerSocketId });
-        return;
-      }
-      startCallRing();
-      setIncomingCall(callData);
+      handleIncomingCallSignal('call:incoming', callData);
     });
 
-    socketInstance.on('call:accepted', async (data) => {
-      console.log('[Socket] Call accepted by remote peer:', data);
-      stopCallRing();
-      peerSocketIdRef.current = data.responderSocketId;
-      setActiveCall((prev) =>
-        prev ? { ...prev, status: 'connecting', peerSocketId: data.responderSocketId } : null
-      );
-
-      try {
-        const pc = createPeerConnection(
-          data.responderSocketId,
-          activeCallRef.current?.callType || 'video'
-        );
-        await sendOfferToPeer(pc, data.responderSocketId);
-        emitMediaState(mediaFlagsRef.current);
-      } catch (err) {
-        console.error('[WebRTC] Offer creation error:', err);
-        setCallError('Failed to start WebRTC peer connection.');
-      }
+    socketInstance.on('call:accepted', (data) => {
+      handleIncomingCallSignal('call:accepted', data);
     });
 
-    socketInstance.on('webrtc:offer', async ({ offer, fromSocketId }) => {
-      try {
-        peerSocketIdRef.current = fromSocketId;
-        const pc = createPeerConnection(
-          fromSocketId,
-          activeCallRef.current?.callType || 'video'
-        );
-        await pc.setRemoteDescription(new RTCSessionDescription(offer));
-        await flushIceCandidates(pc);
-
-        const answer = await pc.createAnswer();
-        await pc.setLocalDescription(answer);
-        socketInstance.emit('webrtc:answer', {
-          targetSocketId: fromSocketId,
-          answer: pc.localDescription,
-        });
-        emitMediaState(mediaFlagsRef.current);
-      } catch (err) {
-        console.error('[WebRTC] Failed handling offer:', err);
-        setCallError('Failed to negotiate incoming WebRTC stream.');
-      }
+    socketInstance.on('webrtc:offer', (data) => {
+      handleIncomingCallSignal('webrtc:offer', data);
     });
 
-    socketInstance.on('webrtc:answer', async ({ answer }) => {
-      try {
-        const pc = peerConnectionRef.current;
-        if (!pc) return;
-        await pc.setRemoteDescription(new RTCSessionDescription(answer));
-        await flushIceCandidates(pc);
-      } catch (err) {
-        console.error('[WebRTC] Failed handling answer:', err);
-      }
+    socketInstance.on('webrtc:answer', (data) => {
+      handleIncomingCallSignal('webrtc:answer', data);
     });
 
-    socketInstance.on('webrtc:ice-candidate', async ({ candidate }) => {
-      try {
-        const pc = peerConnectionRef.current;
-        if (pc && pc.remoteDescription) {
-          await pc.addIceCandidate(new RTCIceCandidate(candidate));
-        } else {
-          pendingIceCandidatesRef.current.push(candidate);
-        }
-      } catch (err) {
-        console.warn('[WebRTC] Failed adding ICE candidate:', err);
-      }
+    socketInstance.on('webrtc:ice-candidate', (data) => {
+      handleIncomingCallSignal('webrtc:ice-candidate', data);
     });
 
-    socketInstance.on('call:media-state', ({ micMuted: m, videoOff: v, screenSharing: s }) => {
-      setRemoteMediaState({ micMuted: !!m, videoOff: !!v, screenSharing: !!s });
+    socketInstance.on('call:media-state', (data) => {
+      handleIncomingCallSignal('call:media-state', data);
     });
 
-    socketInstance.on('call:rejected', () => {
-      console.log('[Socket] Call rejected');
-      cleanupCall();
+    socketInstance.on('call:rejected', (data) => {
+      handleIncomingCallSignal('call:rejected', data || {});
     });
 
-    socketInstance.on('call:ended', () => {
-      console.log('[Socket] Call ended');
-      cleanupCall();
+    socketInstance.on('call:ended', (data) => {
+      handleIncomingCallSignal('call:ended', data || {});
     });
 
     setSocket(socketInstance);
@@ -474,15 +624,77 @@ export const SocketProvider = ({ children }) => {
       setSocket(null);
       setConnected(false);
     };
-  }, [
-    token,
-    user,
-    cleanupCall,
-    createPeerConnection,
-    emitMediaState,
-    flushIceCandidates,
-    sendOfferToPeer,
-  ]);
+  }, [token, user, cleanupCall, handleIncomingCallSignal]);
+
+  // Cross-region HTTP/Blob signaling poll guarantees calls ring & connect across Vercel regions
+  useEffect(() => {
+    if (!token || !user) return undefined;
+
+    let cancelled = false;
+    let inFlight = false;
+    const isInCall = Boolean(incomingCall || activeCall);
+    const intervalMs = isInCall ? 450 : 2500;
+
+    const pollSignals = async () => {
+      if (cancelled || inFlight || document.visibilityState === 'hidden') return;
+      inFlight = true;
+      try {
+        const query = signalEtagRef.current
+          ? `?etag=${encodeURIComponent(signalEtagRef.current)}`
+          : '';
+        const res = await apiClient.get(`/calls/signals${query}`);
+        if (cancelled || !res?.success || res.unchanged) return;
+        if (res.etag !== undefined) {
+          signalEtagRef.current = res.etag || '';
+        }
+
+        const list = Array.isArray(res.signals) ? res.signals : [];
+        for (const sig of list) {
+          if ((sig.ts || 0) < sessionStartTsRef.current - 5000) continue;
+          const basePayload = {
+            ...(sig.data || {}),
+            signalId: sig.signalId,
+            fromUserId: sig.fromUserId,
+            fromSocketId: sig.data?.fromSocketId || null,
+          };
+
+          if (sig.type === 'call:initiate') {
+            await handleIncomingCallSignal('call:incoming', {
+              ...basePayload,
+              callerId: sig.fromUserId,
+              callerName: sig.fromUserName,
+              callerAvatar: sig.fromAvatar,
+              callerSocketId: sig.data?.fromSocketId || null,
+            });
+          } else if (sig.type === 'call:accept') {
+            await handleIncomingCallSignal('call:accepted', {
+              ...basePayload,
+              responderId: sig.fromUserId,
+              responderName: sig.fromUserName,
+              responderSocketId: sig.data?.fromSocketId || null,
+            });
+          } else if (sig.type === 'call:reject') {
+            await handleIncomingCallSignal('call:rejected', basePayload);
+          } else if (sig.type === 'call:end') {
+            await handleIncomingCallSignal('call:ended', basePayload);
+          } else {
+            await handleIncomingCallSignal(sig.type, basePayload);
+          }
+        }
+      } catch {
+        // Ignore transient polling errors
+      } finally {
+        inFlight = false;
+      }
+    };
+
+    pollSignals();
+    const timer = setInterval(pollSignals, intervalMs);
+    return () => {
+      cancelled = true;
+      clearInterval(timer);
+    };
+  }, [token, user, incomingCall, activeCall, handleIncomingCallSignal]);
 
   // Send typing event
   const sendTyping = useCallback(
@@ -497,12 +709,17 @@ export const SocketProvider = ({ children }) => {
   // Initiate 1-on-1 call and acquire local media stream
   const initiateCall = useCallback(
     async (targetUserId, targetUserName, conversationId, callType = 'video') => {
-      if (!socket || !connected) return;
+      if (!targetUserId) return;
 
       cleanupCall();
+      const callId = `call_${Date.now()}_${Math.random().toString(36).slice(2, 7)}`;
+      activeCallIdRef.current = callId;
+      peerUserIdRef.current = targetUserId;
+
       await acquireLocalMedia(callType);
 
       setActiveCall({
+        callId,
         targetUserId,
         targetUserName,
         conversationId,
@@ -511,62 +728,74 @@ export const SocketProvider = ({ children }) => {
         status: 'calling',
       });
 
-      socket.emit('call:initiate', {
-        targetUserId,
+      sendCallSignal('call:initiate', targetUserId, null, {
+        callId,
         conversationId,
         callType,
       });
     },
-    [socket, connected, cleanupCall, acquireLocalMedia]
+    [cleanupCall, acquireLocalMedia, sendCallSignal]
   );
 
   // Accept incoming call, acquire media, prepare peer connection
   const acceptCall = useCallback(async () => {
     const incoming = incomingCallRef.current;
-    if (!socket || !incoming) return;
+    if (!incoming) return;
 
     stopCallRing();
-    peerSocketIdRef.current = incoming.callerSocketId;
+    const callId = incoming.callId || `call_${Date.now()}`;
+    activeCallIdRef.current = callId;
+    peerSocketIdRef.current = incoming.callerSocketId || null;
+    peerUserIdRef.current = incoming.callerId;
 
     await acquireLocalMedia(incoming.callType || 'video');
     createPeerConnection(incoming.callerSocketId, incoming.callType || 'video');
 
     setActiveCall({
+      callId,
       targetUserId: incoming.callerId,
       targetUserName: incoming.callerName,
       conversationId: incoming.conversationId,
       callType: incoming.callType || 'video',
-      peerSocketId: incoming.callerSocketId,
+      peerSocketId: incoming.callerSocketId || null,
       isCaller: false,
       status: 'connecting',
     });
     setIncomingCall(null);
 
-    socket.emit('call:accept', {
+    sendCallSignal('call:accept', incoming.callerId, incoming.callerSocketId, {
+      callId,
+      callerId: incoming.callerId,
       callerSocketId: incoming.callerSocketId,
     });
-  }, [socket, acquireLocalMedia, createPeerConnection]);
+  }, [acquireLocalMedia, createPeerConnection, sendCallSignal]);
 
   const rejectCall = useCallback(() => {
     const incoming = incomingCallRef.current;
-    if (!socket || !incoming) return;
+    if (!incoming) return;
     stopCallRing();
-    socket.emit('call:reject', {
+    sendCallSignal('call:reject', incoming.callerId, incoming.callerSocketId, {
+      callId: incoming.callId || null,
+      callerId: incoming.callerId,
       callerSocketId: incoming.callerSocketId,
     });
     setIncomingCall(null);
-  }, [socket]);
+  }, [sendCallSignal]);
 
   const endCall = useCallback(() => {
-    if (socket && activeCallRef.current) {
-      socket.emit('call:end', {
-        targetSocketId: peerSocketIdRef.current,
-        targetUserId: activeCallRef.current.targetUserId,
-        conversationId: activeCallRef.current.conversationId,
-      });
+    if (activeCallRef.current) {
+      sendCallSignal(
+        'call:end',
+        activeCallRef.current.targetUserId,
+        peerSocketIdRef.current,
+        {
+          callId: activeCallRef.current.callId || activeCallIdRef.current || null,
+          conversationId: activeCallRef.current.conversationId,
+        }
+      );
     }
     cleanupCall();
-  }, [socket, cleanupCall]);
+  }, [cleanupCall, sendCallSignal]);
 
   const toggleMic = useCallback(() => {
     const nextMuted = !mediaFlagsRef.current.micMuted;
@@ -618,8 +847,8 @@ export const SocketProvider = ({ children }) => {
             } else {
               pc.addTrack(videoTrack, localStreamRef.current);
             }
-            if (peerSocketIdRef.current) {
-              await sendOfferToPeer(pc, peerSocketIdRef.current);
+            if (peerUserIdRef.current || peerSocketIdRef.current) {
+              await sendOfferToPeer(pc, peerSocketIdRef.current, peerUserIdRef.current);
             }
           }
           setVideoOff(false);
@@ -689,13 +918,13 @@ export const SocketProvider = ({ children }) => {
         if (videoTransceiver) {
           videoTransceiver.direction = 'sendrecv';
           await videoTransceiver.sender.replaceTrack(screenTrack);
-          if (peerSocketIdRef.current) {
-            await sendOfferToPeer(pc, peerSocketIdRef.current);
+          if (peerUserIdRef.current || peerSocketIdRef.current) {
+            await sendOfferToPeer(pc, peerSocketIdRef.current, peerUserIdRef.current);
           }
         } else {
           pc.addTrack(screenTrack, displayStream);
-          if (peerSocketIdRef.current) {
-            await sendOfferToPeer(pc, peerSocketIdRef.current);
+          if (peerUserIdRef.current || peerSocketIdRef.current) {
+            await sendOfferToPeer(pc, peerSocketIdRef.current, peerUserIdRef.current);
           }
         }
       }

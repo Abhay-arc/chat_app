@@ -212,8 +212,16 @@ export const initializeSocketIO = (io) => {
     });
 
     // 9. WebRTC 1-on-1 Audio/Video Calling Signaling
+    const emitToPeer = (targetSocketId, targetUserId, event, payload) => {
+      if (targetSocketId) {
+        io.to(targetSocketId).emit(event, payload);
+      } else if (targetUserId) {
+        io.to(`user_${targetUserId}`).emit(event, payload);
+      }
+    };
+
     socket.on('call:initiate', (payload) => {
-      const { targetUserId, conversationId, callType } = payload;
+      const { targetUserId, conversationId, callType, callId, signalId } = payload;
       console.log(`[Call] Initiate from ${user.name} to target user ${targetUserId}`);
       io.to(`user_${targetUserId}`).emit('call:incoming', {
         callerId: user._id,
@@ -222,83 +230,93 @@ export const initializeSocketIO = (io) => {
         callerSocketId: socket.id,
         conversationId,
         callType: callType || 'video',
+        callId: callId || null,
+        signalId: signalId || null,
       });
     });
 
     socket.on('call:accept', (payload) => {
-      const { callerSocketId } = payload;
+      const { callerSocketId, callerId, callId, signalId } = payload;
       console.log(`[Call] Accepted by ${user.name}`);
-      if (callerSocketId) {
-        io.to(callerSocketId).emit('call:accepted', {
-          responderId: user._id,
-          responderName: user.name,
-          responderSocketId: socket.id,
-        });
-      }
+      emitToPeer(callerSocketId, callerId, 'call:accepted', {
+        responderId: user._id,
+        responderName: user.name,
+        responderSocketId: socket.id,
+        callId: callId || null,
+        signalId: signalId || null,
+      });
     });
 
     socket.on('call:reject', (payload) => {
-      const { callerSocketId } = payload;
+      const { callerSocketId, callerId, callId, signalId } = payload;
       console.log(`[Call] Rejected by ${user.name}`);
-      if (callerSocketId) {
-        io.to(callerSocketId).emit('call:rejected', {
-          responderName: user.name,
-        });
-      }
+      emitToPeer(callerSocketId, callerId, 'call:rejected', {
+        responderName: user.name,
+        callId: callId || null,
+        signalId: signalId || null,
+      });
     });
 
-    socket.on('webrtc:offer', ({ targetSocketId, offer }) => {
-      if (targetSocketId && offer) {
-        io.to(targetSocketId).emit('webrtc:offer', {
+    socket.on('webrtc:offer', ({ targetSocketId, targetUserId, offer, callId, signalId }) => {
+      if (offer) {
+        emitToPeer(targetSocketId, targetUserId, 'webrtc:offer', {
           offer,
           fromSocketId: socket.id,
           fromUserId: user._id,
+          callId: callId || null,
+          signalId: signalId || null,
         });
       }
     });
 
-    socket.on('webrtc:answer', ({ targetSocketId, answer }) => {
-      if (targetSocketId && answer) {
-        io.to(targetSocketId).emit('webrtc:answer', {
+    socket.on('webrtc:answer', ({ targetSocketId, targetUserId, answer, callId, signalId }) => {
+      if (answer) {
+        emitToPeer(targetSocketId, targetUserId, 'webrtc:answer', {
           answer,
           fromSocketId: socket.id,
           fromUserId: user._id,
+          callId: callId || null,
+          signalId: signalId || null,
         });
       }
     });
 
-    socket.on('webrtc:ice-candidate', ({ targetSocketId, candidate }) => {
-      if (targetSocketId && candidate) {
-        io.to(targetSocketId).emit('webrtc:ice-candidate', {
+    socket.on('webrtc:ice-candidate', ({ targetSocketId, targetUserId, candidate, callId, signalId }) => {
+      if (candidate) {
+        emitToPeer(targetSocketId, targetUserId, 'webrtc:ice-candidate', {
           candidate,
           fromSocketId: socket.id,
           fromUserId: user._id,
+          callId: callId || null,
+          signalId: signalId || null,
         });
       }
     });
 
-    socket.on('call:media-state', ({ targetSocketId, micMuted, videoOff, screenSharing }) => {
-      if (targetSocketId) {
-        io.to(targetSocketId).emit('call:media-state', {
-          fromSocketId: socket.id,
-          micMuted: !!micMuted,
-          videoOff: !!videoOff,
-          screenSharing: !!screenSharing,
-        });
-      }
+    socket.on('call:media-state', ({ targetSocketId, targetUserId, micMuted, videoOff, screenSharing, callId, signalId }) => {
+      emitToPeer(targetSocketId, targetUserId, 'call:media-state', {
+        fromSocketId: socket.id,
+        fromUserId: user._id,
+        micMuted: !!micMuted,
+        videoOff: !!videoOff,
+        screenSharing: !!screenSharing,
+        callId: callId || null,
+        signalId: signalId || null,
+      });
     });
 
     socket.on('call:end', (payload) => {
-      const { targetSocketId, targetUserId, conversationId } = payload;
+      const { targetSocketId, targetUserId, conversationId, callId, signalId } = payload;
       console.log(`[Call] Ended by ${user.name}`);
+      const endPayload = { by: user.name, callId: callId || null, signalId: signalId || null };
       if (targetSocketId) {
-        io.to(targetSocketId).emit('call:ended', { by: user.name });
+        io.to(targetSocketId).emit('call:ended', endPayload);
       }
       if (targetUserId) {
-        io.to(`user_${targetUserId}`).emit('call:ended', { by: user.name });
+        io.to(`user_${targetUserId}`).emit('call:ended', endPayload);
       }
       if (conversationId) {
-        socket.to(conversationId).emit('call:ended', { by: user.name });
+        socket.to(conversationId).emit('call:ended', endPayload);
       }
     });
 
