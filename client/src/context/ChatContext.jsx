@@ -233,30 +233,7 @@ export const ChatProvider = ({ children }) => {
       dispatch({ type: 'ADD_MESSAGE', payload: optimisticMessage });
       setReplyingTo(null);
 
-      // 2. Deliver via WebSocket with ack callback
-      if (socket && connected) {
-        socket.emit(
-          'message:send',
-          {
-            conversationId: activeConversationId,
-            body: body.trim(),
-            attachments,
-            replyToId: replyToMessage?._id || null,
-            tempId,
-          },
-          (ack) => {
-            if (ack && ack.success && ack.message) {
-              dispatch({
-                type: 'CONFIRM_OPTIMISTIC',
-                payload: { tempId, confirmedMessage: { ...ack.message, status: 'sent' } },
-              });
-            } else {
-              dispatch({ type: 'FAIL_OPTIMISTIC', payload: { tempId } });
-            }
-          }
-        );
-      } else {
-        // Fallback to REST API if socket temporarily disconnected
+      const persistViaRest = async () => {
         try {
           const res = await apiClient.post(`/conversations/${activeConversationId}/messages`, {
             body: body.trim(),
@@ -268,10 +245,50 @@ export const ChatProvider = ({ children }) => {
               type: 'CONFIRM_OPTIMISTIC',
               payload: { tempId, confirmedMessage: { ...res.message, status: 'sent' } },
             });
+            return;
           }
+          dispatch({ type: 'FAIL_OPTIMISTIC', payload: { tempId } });
         } catch (err) {
           dispatch({ type: 'FAIL_OPTIMISTIC', payload: { tempId } });
         }
+      };
+
+      // 2. Deliver via WebSocket with ack callback and automatic REST persistence fallback
+      if (socket && connected) {
+        let acked = false;
+        const fallbackTimer = setTimeout(() => {
+          if (!acked) {
+            acked = true;
+            persistViaRest();
+          }
+        }, 5000);
+
+        socket.emit(
+          'message:send',
+          {
+            conversationId: activeConversationId,
+            body: body.trim(),
+            attachments,
+            replyToId: replyToMessage?._id || null,
+            tempId,
+          },
+          (ack) => {
+            if (acked) return;
+            acked = true;
+            clearTimeout(fallbackTimer);
+            if (ack && ack.success && ack.message) {
+              dispatch({
+                type: 'CONFIRM_OPTIMISTIC',
+                payload: { tempId, confirmedMessage: { ...ack.message, status: 'sent' } },
+              });
+            } else {
+              persistViaRest();
+            }
+          }
+        );
+      } else {
+        // Fallback to REST API if socket temporarily disconnected
+        await persistViaRest();
       }
     },
     [activeConversationId, user, socket, connected]

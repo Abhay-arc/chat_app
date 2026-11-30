@@ -1,8 +1,10 @@
 import express from 'express';
 import http from 'http';
+import { Readable } from 'stream';
 import { Server } from 'socket.io';
 import cors from 'cors';
 import dotenv from 'dotenv';
+import { get as getBlob } from '@vercel/blob';
 
 import { connectDB, getMongoDetails } from './config/db.js';
 import { setupRedisAdapter } from './config/redis.js';
@@ -80,7 +82,24 @@ app.use(async (req, res, next) => {
   }
 });
 
-// 2. Static uploads directory
+// 2. Static uploads directory & private Vercel Blob attachment stream
+app.get('/uploads/blob', async (req, res, next) => {
+  try {
+    const pathname = String(req.query.pathname || '');
+    if (!pathname.startsWith('teamspace/uploads/')) {
+      return res.status(403).json({ success: false, message: 'Invalid attachment path' });
+    }
+    const result = await getBlob(pathname, { access: 'private' });
+    if (!result || result.statusCode !== 200) {
+      return res.status(404).json({ success: false, message: 'Attachment not found' });
+    }
+    res.setHeader('Content-Type', result.blob.contentType || 'application/octet-stream');
+    res.setHeader('Cache-Control', 'private, max-age=31536000, immutable');
+    Readable.fromWeb(result.stream).pipe(res);
+  } catch (err) {
+    next(err);
+  }
+});
 app.use('/uploads', express.static(uploadDir));
 
 // 3. Health & diagnostics

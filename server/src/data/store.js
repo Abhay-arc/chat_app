@@ -1,5 +1,6 @@
 import Datastore from 'nedb-promises';
 import mongoose from 'mongoose';
+import { get as getBlob, put as putBlob } from '@vercel/blob';
 import fs from 'fs';
 import os from 'os';
 import path from 'path';
@@ -20,6 +21,25 @@ const dataDir = isServerless
 if (!fs.existsSync(dataDir)) {
   fs.mkdirSync(dataDir, { recursive: true });
 }
+
+const DATE_KEYS = new Set([
+  'createdAt',
+  'updatedAt',
+  'lastSeenAt',
+  'lastMessageAt',
+  'editedAt',
+  'deletedAt',
+  'readAt',
+]);
+
+const parseBlobJson = (rawText) =>
+  JSON.parse(rawText, (key, value) => {
+    if (DATE_KEYS.has(key) && typeof value === 'string') {
+      const parsed = new Date(value);
+      if (!Number.isNaN(parsed.getTime())) return parsed;
+    }
+    return value;
+  });
 
 const escapeRegex = (str) => str.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
 
@@ -47,10 +67,99 @@ class PersistentDatabaseStore {
       autoload: true,
     });
     this.isInitialized = false;
+    this._blobEtags = {};
+    this._queues = {};
   }
 
   get useMongoose() {
     return mongoose.connection.readyState === 1;
+  }
+
+  get useBlobStore() {
+    return !this.useMongoose && Boolean(process.env.BLOB_READ_WRITE_TOKEN || process.env.BLOB_STORE_ID);
+  }
+
+  _dbFor(name) {
+    if (name === 'users') return this.usersDb;
+    if (name === 'conversations') return this.conversationsDb;
+    return this.messagesDb;
+  }
+
+  _blobKey(name) {
+    return `teamspace/db/${name}.json`;
+  }
+
+  _enqueue(name, task) {
+    const prev = this._queues[name] || Promise.resolve();
+    const next = prev.then(task, task);
+    this._queues[name] = next.catch(() => {});
+    return next;
+  }
+
+  async _replaceLocalCollection(name, docs) {
+    const db = this._dbFor(name);
+    await db.remove({}, { multi: true });
+    if (docs.length > 0) {
+      await db.insert(docs);
+    }
+  }
+
+  async _readBlobCollection(name, ifNoneMatch) {
+    try {
+      const res = await getBlob(this._blobKey(name), {
+        access: 'private',
+        useCache: false,
+        ...(ifNoneMatch ? { ifNoneMatch } : {}),
+      });
+      if (!res) return { status: 'missing', docs: null, etag: null };
+      if (res.statusCode === 304) return { status: 'unchanged', docs: null, etag: ifNoneMatch };
+      const rawText = await new Response(res.stream).text();
+      return { status: 'ok', docs: parseBlobJson(rawText), etag: res.blob.etag };
+    } catch (err) {
+      console.warn(`[BlobStore] Read warning (${name}):`, err.message);
+      return { status: 'error', docs: null, etag: null };
+    }
+  }
+
+  async _syncCollection(name) {
+    if (!this.useBlobStore) return;
+    return this._enqueue(name, async () => {
+      const res = await this._readBlobCollection(name, this._blobEtags[name]);
+      if (res.status === 'ok' && Array.isArray(res.docs)) {
+        await this._replaceLocalCollection(name, res.docs);
+        this._blobEtags[name] = res.etag;
+      }
+    });
+  }
+
+  async _mutateBlob(name, mutator) {
+    if (!this.useBlobStore) return;
+    return this._enqueue(name, async () => {
+      for (let attempt = 0; attempt < 3; attempt++) {
+        const current = await this._readBlobCollection(name);
+        let docs = Array.isArray(current.docs) ? current.docs : await this._dbFor(name).find({});
+        const etag = current.etag || undefined;
+        const nextDocs = await mutator(docs);
+        try {
+          const putRes = await putBlob(this._blobKey(name), JSON.stringify(nextDocs), {
+            access: 'private',
+            allowOverwrite: true,
+            addRandomSuffix: false,
+            contentType: 'application/json',
+            ...(etag ? { ifMatch: etag } : {}),
+          });
+          this._blobEtags[name] = putRes.etag;
+          await this._replaceLocalCollection(name, nextDocs);
+          return;
+        } catch (err) {
+          if (attempt < 2 && (err.name === 'BlobPreconditionFailedError' || String(err.message).includes('412'))) {
+            continue;
+          }
+          console.warn(`[BlobStore] Write error (${name}):`, err.message);
+          return;
+        }
+      }
+    });
   }
 
   async init() {
@@ -60,6 +169,66 @@ class PersistentDatabaseStore {
     await this.messagesDb.ensureIndex({ fieldName: 'conversationId' });
     await this.messagesDb.ensureIndex({ fieldName: 'createdAt' });
     await this.conversationsDb.ensureIndex({ fieldName: 'memberIds' });
+
+    if (this.useBlobStore) {
+      const [usersBlob, convsBlob, msgsBlob] = await Promise.all([
+        this._readBlobCollection('users'),
+        this._readBlobCollection('conversations'),
+        this._readBlobCollection('messages'),
+      ]);
+
+      if (
+        usersBlob.status === 'ok' &&
+        convsBlob.status === 'ok' &&
+        msgsBlob.status === 'ok'
+      ) {
+        await Promise.all([
+          this._replaceLocalCollection('users', usersBlob.docs),
+          this._replaceLocalCollection('conversations', convsBlob.docs),
+          this._replaceLocalCollection('messages', msgsBlob.docs),
+        ]);
+        this._blobEtags.users = usersBlob.etag;
+        this._blobEtags.conversations = convsBlob.etag;
+        this._blobEtags.messages = msgsBlob.etag;
+        console.log(`[Database] Hydrated workspace from Vercel Blob (${usersBlob.docs.length} users, ${msgsBlob.docs.length} messages).`);
+        this.isInitialized = true;
+        return;
+      }
+
+      console.log('[Database] Vercel Blob store empty. Seeding initial workspace to Vercel Blob...');
+      const { users, conversations, messages } = await getInitialData();
+      const [uPut, cPut, mPut] = await Promise.all([
+        putBlob(this._blobKey('users'), JSON.stringify(users), {
+          access: 'private',
+          allowOverwrite: true,
+          addRandomSuffix: false,
+          contentType: 'application/json',
+        }),
+        putBlob(this._blobKey('conversations'), JSON.stringify(conversations), {
+          access: 'private',
+          allowOverwrite: true,
+          addRandomSuffix: false,
+          contentType: 'application/json',
+        }),
+        putBlob(this._blobKey('messages'), JSON.stringify(messages), {
+          access: 'private',
+          allowOverwrite: true,
+          addRandomSuffix: false,
+          contentType: 'application/json',
+        }),
+      ]);
+      this._blobEtags.users = uPut.etag;
+      this._blobEtags.conversations = cPut.etag;
+      this._blobEtags.messages = mPut.etag;
+      await Promise.all([
+        this._replaceLocalCollection('users', users),
+        this._replaceLocalCollection('conversations', conversations),
+        this._replaceLocalCollection('messages', messages),
+      ]);
+      console.log('[Database] Workspace seed saved to Vercel Blob.');
+      this.isInitialized = true;
+      return;
+    }
 
     const userCount = await this.usersDb.count({});
     if (userCount === 0) {
@@ -85,6 +254,7 @@ class PersistentDatabaseStore {
       return sanitizeUser(user, includePassword);
     }
 
+    await this._syncCollection('users');
     const user = await this.usersDb.findOne({ _id: id });
     return sanitizeUser(user, includePassword);
   }
@@ -99,6 +269,7 @@ class PersistentDatabaseStore {
       return sanitizeUser(user, includePassword);
     }
 
+    await this._syncCollection('users');
     const user = await this.usersDb.findOne({ email: { $regex: pattern } });
     return sanitizeUser(user, includePassword);
   }
@@ -128,24 +299,32 @@ class PersistentDatabaseStore {
       return sanitizeUser(created, false);
     }
 
-    await this.usersDb.insert(newUser);
+    if (this.useBlobStore) {
+      await this._mutateBlob('users', (docs) => [...docs, newUser]);
+    } else {
+      await this.usersDb.insert(newUser);
+    }
     return sanitizeUser(newUser, false);
   }
 
   async updateUser(id, updates) {
+    const updatedAt = new Date();
     if (this.useMongoose) {
       const updated = await User.findByIdAndUpdate(
         id,
-        { $set: { ...updates, updatedAt: new Date() } },
+        { $set: { ...updates, updatedAt } },
         { new: true }
       ).lean();
       return sanitizeUser(updated, false);
     }
 
-    await this.usersDb.update(
-      { _id: id },
-      { $set: { ...updates, updatedAt: new Date() } }
-    );
+    if (this.useBlobStore) {
+      await this._mutateBlob('users', (docs) =>
+        docs.map((u) => (u._id === id ? { ...u, ...updates, updatedAt } : u))
+      );
+    } else {
+      await this.usersDb.update({ _id: id }, { $set: { ...updates, updatedAt } });
+    }
     return this.getUserById(id);
   }
 
@@ -155,6 +334,7 @@ class PersistentDatabaseStore {
       return users.map((u) => sanitizeUser(u, false));
     }
 
+    await this._syncCollection('users');
     const users = await this.usersDb.find({});
     return users.map((u) => sanitizeUser(u, false));
   }
@@ -245,6 +425,14 @@ class PersistentDatabaseStore {
       );
     }
 
+    if (this.useBlobStore) {
+      await Promise.all([
+        this._syncCollection('conversations'),
+        this._syncCollection('users'),
+        this._syncCollection('messages'),
+      ]);
+    }
+
     const convs = await this.conversationsDb.find({ memberIds: userId });
     const allUsers = await this.usersDb.find({});
     const userMap = new Map(allUsers.map((u) => [u._id, sanitizeUser(u, false)]));
@@ -283,6 +471,13 @@ class PersistentDatabaseStore {
       return { ...conv, members };
     }
 
+    if (this.useBlobStore) {
+      await Promise.all([
+        this._syncCollection('conversations'),
+        this._syncCollection('users'),
+      ]);
+    }
+
     const conv = await this.conversationsDb.findOne({ _id: id });
     if (!conv) return null;
 
@@ -317,27 +512,45 @@ class PersistentDatabaseStore {
       return this.getConversationById(_id);
     }
 
-    await this.conversationsDb.insert(newConv);
+    if (this.useBlobStore) {
+      await this._mutateBlob('conversations', (docs) => [...docs, newConv]);
+    } else {
+      await this.conversationsDb.insert(newConv);
+    }
     return this.getConversationById(_id);
   }
 
   async updateConversation(id, updates) {
+    const updatedAt = new Date();
     if (this.useMongoose) {
       await Conversation.findByIdAndUpdate(id, {
-        $set: { ...updates, updatedAt: new Date() },
+        $set: { ...updates, updatedAt },
       });
       return this.getConversationById(id);
     }
 
-    await this.conversationsDb.update(
-      { _id: id },
-      { $set: { ...updates, updatedAt: new Date() } }
-    );
+    if (this.useBlobStore) {
+      await this._mutateBlob('conversations', (docs) =>
+        docs.map((c) => (c._id === id ? { ...c, ...updates, updatedAt } : c))
+      );
+    } else {
+      await this.conversationsDb.update(
+        { _id: id },
+        { $set: { ...updates, updatedAt } }
+      );
+    }
     return this.getConversationById(id);
   }
 
   // --- Messages & Cursor Pagination ---
   async getMessages(conversationId, { before = null, limit = 30 } = {}) {
+    if (this.useBlobStore) {
+      await Promise.all([
+        this._syncCollection('messages'),
+        this._syncCollection('users'),
+      ]);
+    }
+
     const query = { conversationId };
     if (before) {
       query.createdAt = { $lt: new Date(before) };
@@ -395,6 +608,9 @@ class PersistentDatabaseStore {
   }
 
   async getMessageById(id) {
+    if (this.useBlobStore) {
+      await this._syncCollection('messages');
+    }
     const msg = this.useMongoose
       ? await Message.findById(id).lean()
       : await this.messagesDb.findOne({ _id: id });
@@ -436,26 +652,42 @@ class PersistentDatabaseStore {
       return this.getMessageById(_id);
     }
 
-    await this.messagesDb.insert(newMsg);
-    await this.conversationsDb.update(
-      { _id: data.conversationId },
-      { $set: lastMessagePayload }
-    );
+    if (this.useBlobStore) {
+      await Promise.all([
+        this._mutateBlob('messages', (docs) => [...docs, newMsg]),
+        this._mutateBlob('conversations', (docs) =>
+          docs.map((c) => (c._id === data.conversationId ? { ...c, ...lastMessagePayload } : c))
+        ),
+      ]);
+    } else {
+      await this.messagesDb.insert(newMsg);
+      await this.conversationsDb.update(
+        { _id: data.conversationId },
+        { $set: lastMessagePayload }
+      );
+    }
     return this.getMessageById(_id);
   }
 
   async updateMessage(id, updates) {
+    const editedAt = new Date();
     if (this.useMongoose) {
       await Message.findByIdAndUpdate(id, {
-        $set: { ...updates, editedAt: new Date() },
+        $set: { ...updates, editedAt },
       });
       return this.getMessageById(id);
     }
 
-    await this.messagesDb.update(
-      { _id: id },
-      { $set: { ...updates, editedAt: new Date() } }
-    );
+    if (this.useBlobStore) {
+      await this._mutateBlob('messages', (docs) =>
+        docs.map((m) => (m._id === id ? { ...m, ...updates, editedAt } : m))
+      );
+    } else {
+      await this.messagesDb.update(
+        { _id: id },
+        { $set: { ...updates, editedAt } }
+      );
+    }
     return this.getMessageById(id);
   }
 
@@ -471,11 +703,20 @@ class PersistentDatabaseStore {
       return this.getMessageById(id);
     }
 
-    await this.messagesDb.update({ _id: id }, { $set: deleteFields });
+    if (this.useBlobStore) {
+      await this._mutateBlob('messages', (docs) =>
+        docs.map((m) => (m._id === id ? { ...m, ...deleteFields } : m))
+      );
+    } else {
+      await this.messagesDb.update({ _id: id }, { $set: deleteFields });
+    }
     return this.getMessageById(id);
   }
 
   async togglePin(messageId) {
+    if (this.useBlobStore) {
+      await this._syncCollection('messages');
+    }
     const msg = this.useMongoose
       ? await Message.findById(messageId).lean()
       : await this.messagesDb.findOne({ _id: messageId });
@@ -492,12 +733,33 @@ class PersistentDatabaseStore {
       return this.getMessageById(messageId);
     }
 
-    await this.messagesDb.update({ _id: messageId }, { $set: { isPinned: newPinned } });
-    await this.conversationsDb.update({ _id: msg.conversationId }, convOp);
+    if (this.useBlobStore) {
+      await Promise.all([
+        this._mutateBlob('messages', (docs) =>
+          docs.map((m) => (m._id === messageId ? { ...m, isPinned: newPinned } : m))
+        ),
+        this._mutateBlob('conversations', (docs) =>
+          docs.map((c) => {
+            if (c._id !== msg.conversationId) return c;
+            const currentPins = Array.isArray(c.pinnedMessageIds) ? c.pinnedMessageIds : [];
+            const nextPins = newPinned
+              ? Array.from(new Set([...currentPins, messageId]))
+              : currentPins.filter((pid) => pid !== messageId);
+            return { ...c, pinnedMessageIds: nextPins };
+          })
+        ),
+      ]);
+    } else {
+      await this.messagesDb.update({ _id: messageId }, { $set: { isPinned: newPinned } });
+      await this.conversationsDb.update({ _id: msg.conversationId }, convOp);
+    }
     return this.getMessageById(messageId);
   }
 
   async toggleReaction(messageId, userId, emoji) {
+    if (this.useBlobStore) {
+      await this._syncCollection('messages');
+    }
     const msg = this.useMongoose
       ? await Message.findById(messageId).lean()
       : await this.messagesDb.findOne({ _id: messageId });
@@ -526,7 +788,13 @@ class PersistentDatabaseStore {
       return this.getMessageById(messageId);
     }
 
-    await this.messagesDb.update({ _id: messageId }, { $set: { reactions } });
+    if (this.useBlobStore) {
+      await this._mutateBlob('messages', (docs) =>
+        docs.map((m) => (m._id === messageId ? { ...m, reactions } : m))
+      );
+    } else {
+      await this.messagesDb.update({ _id: messageId }, { $set: { reactions } });
+    }
     return this.getMessageById(messageId);
   }
 
@@ -548,14 +816,30 @@ class PersistentDatabaseStore {
       return updatedIds;
     }
 
+    if (this.useBlobStore) {
+      await this._syncCollection('messages');
+    }
     const unreadMessages = await this.messagesDb.find(filter);
-    const updatedIds = [];
-    for (const msg of unreadMessages) {
-      await this.messagesDb.update(
-        { _id: msg._id },
-        { $push: { readBy: { userId, readAt: new Date() } } }
+    const updatedIds = unreadMessages.map((m) => m._id);
+    if (updatedIds.length === 0) return [];
+
+    const readReceipt = { userId, readAt: new Date() };
+    if (this.useBlobStore) {
+      const idSet = new Set(updatedIds);
+      await this._mutateBlob('messages', (docs) =>
+        docs.map((m) =>
+          idSet.has(m._id)
+            ? {
+                ...m,
+                readBy: [...(m.readBy || []).filter((r) => r.userId !== userId), readReceipt],
+              }
+            : m
+        )
       );
-      updatedIds.push(msg._id);
+    } else {
+      for (const msg of unreadMessages) {
+        await this.messagesDb.update({ _id: msg._id }, { $push: { readBy: readReceipt } });
+      }
     }
     return updatedIds;
   }
@@ -563,6 +847,14 @@ class PersistentDatabaseStore {
   async searchMessages(userId, query) {
     if (!query || !query.trim()) return [];
     const q = escapeRegex(query.trim());
+
+    if (this.useBlobStore) {
+      await Promise.all([
+        this._syncCollection('conversations'),
+        this._syncCollection('messages'),
+        this._syncCollection('users'),
+      ]);
+    }
 
     const convs = this.useMongoose
       ? await Conversation.find({ memberIds: userId }).lean()
@@ -602,6 +894,9 @@ class PersistentDatabaseStore {
   }
 
   async getPinnedMessages(conversationId) {
+    if (this.useBlobStore) {
+      await Promise.all([this._syncCollection('messages'), this._syncCollection('users')]);
+    }
     const filter = { conversationId, isPinned: true, deletedAt: null };
     const matches = this.useMongoose
       ? await Message.find(filter).sort({ createdAt: -1 }).lean()
@@ -631,6 +926,14 @@ class PersistentDatabaseStore {
       };
     }
 
+    if (this.useBlobStore) {
+      await Promise.all([
+        this._syncCollection('users'),
+        this._syncCollection('conversations'),
+        this._syncCollection('messages'),
+      ]);
+    }
+
     const [usersCount, conversationsCount, messagesCount] = await Promise.all([
       this.usersDb.count({}),
       this.conversationsDb.count({}),
@@ -638,19 +941,31 @@ class PersistentDatabaseStore {
     ]);
 
     return {
-      engine: 'NeDB Persistent Engine (Local Fallback)',
+      engine: this.useBlobStore
+        ? 'Vercel Blob Persistent Cloud Store'
+        : 'NeDB Persistent Engine (Local Fallback)',
       status: 'Connected & Active',
-      persistence: isServerless ? 'Ephemeral Temp Storage (/tmp/teamspace-data/*.db)' : 'Disk Storage (data/*.db)',
+      persistence: this.useBlobStore
+        ? 'Vercel Blob Cloud (teamspace/db/*.json)'
+        : isServerless
+        ? 'Ephemeral Temp Storage (/tmp/teamspace-data/*.db)'
+        : 'Disk Storage (data/*.db)',
       collections: {
         users: usersCount,
         conversations: conversationsCount,
         messages: messagesCount,
       },
-      files: [
-        path.join(dataDir, 'users.db'),
-        path.join(dataDir, 'conversations.db'),
-        path.join(dataDir, 'messages.db'),
-      ],
+      files: this.useBlobStore
+        ? [
+            'teamspace/db/users.json',
+            'teamspace/db/conversations.json',
+            'teamspace/db/messages.json',
+          ]
+        : [
+            path.join(dataDir, 'users.db'),
+            path.join(dataDir, 'conversations.db'),
+            path.join(dataDir, 'messages.db'),
+          ],
     };
   }
 }

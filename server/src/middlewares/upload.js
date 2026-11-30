@@ -8,15 +8,19 @@ const __filename = fileURLToPath(import.meta.url);
 const __dirname = path.dirname(__filename);
 const isServerless = Boolean(process.env.VERCEL || process.env.AWS_LAMBDA_FUNCTION_NAME);
 
+export const useBlobUpload = Boolean(
+  process.env.BLOB_READ_WRITE_TOKEN || process.env.BLOB_STORE_ID
+);
+
 export const uploadDir = isServerless
   ? path.join(os.tmpdir(), 'teamspace-uploads')
   : path.resolve(__dirname, '../../uploads');
 
-if (!fs.existsSync(uploadDir)) {
+if (!useBlobUpload && !fs.existsSync(uploadDir)) {
   fs.mkdirSync(uploadDir, { recursive: true });
 }
 
-const storage = multer.diskStorage({
+const diskStorage = multer.diskStorage({
   destination: (req, file, cb) => {
     cb(null, uploadDir);
   },
@@ -29,6 +33,6 @@ const storage = multer.diskStorage({
 });
 
 export const upload = multer({
-  storage,
-  limits: { fileSize: 25 * 1024 * 1024 }, // 25MB limit
+  storage: useBlobUpload ? multer.memoryStorage() : diskStorage,
+  limits: { fileSize: 25 * 1024 * 1024 },
 });
