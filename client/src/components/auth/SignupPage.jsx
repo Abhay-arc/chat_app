@@ -1,5 +1,6 @@
 import React, { useState, useMemo } from 'react';
 import { useAuth } from '../../context/AuthContext.jsx';
+import { GoogleAuthButton } from './GoogleAuthButton.jsx';
 import { User, Mail, Lock, Eye, EyeOff, UserPlus, ArrowRight, Smile, Check, AlertCircle } from 'lucide-react';
 
 const AVATAR_OPTIONS = [
@@ -76,6 +77,16 @@ export const SignupPage = ({ onSwitchToLogin }) => {
         <p className="text-xs text-slate-400 mt-1">
           Join your team on Team Space and start collaborating in real-time.
         </p>
+      </div>
+
+      {/* Google OAuth 2.0 */}
+      <GoogleAuthButton label="Sign up with Google" />
+
+      <div className="relative flex items-center justify-center">
+        <div className="w-full border-t border-slate-800" />
+        <span className="absolute px-3 bg-[#111422] text-[11px] font-medium text-slate-500">
+          or register with email
+        </span>
       </div>
 
       {/* Error Banner */}

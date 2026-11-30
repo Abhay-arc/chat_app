@@ -1,5 +1,24 @@
 const BASE_URL = '/api';
 
+export const getStoredToken = () =>
+  sessionStorage.getItem('pulse_token') || localStorage.getItem('pulse_token');
+
+export const setStoredToken = (token, rememberMe = false) => {
+  sessionStorage.removeItem('pulse_token');
+  localStorage.removeItem('pulse_token');
+  if (!token) return;
+  if (rememberMe) {
+    localStorage.setItem('pulse_token', token);
+  } else {
+    sessionStorage.setItem('pulse_token', token);
+  }
+};
+
+export const clearStoredToken = () => {
+  sessionStorage.removeItem('pulse_token');
+  localStorage.removeItem('pulse_token');
+};
+
 export const apiClient = {
   async get(endpoint) {
     return this.request(endpoint, { method: 'GET' });
@@ -37,8 +56,10 @@ export const apiClient = {
   },
 
   async request(endpoint, options = {}) {
-    const url = endpoint.startsWith('http') ? endpoint : `${BASE_URL}${endpoint.startsWith('/') ? endpoint : `/${endpoint}`}`;
-    const token = localStorage.getItem('pulse_token');
+    const url = endpoint.startsWith('http')
+      ? endpoint
+      : `${BASE_URL}${endpoint.startsWith('/') ? endpoint : `/${endpoint}`}`;
+    const token = getStoredToken();
 
     const headers = {
       ...(options.headers || {}),

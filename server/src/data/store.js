@@ -101,7 +101,9 @@ class PersistentDatabaseStore {
       _id,
       name: data.name.trim(),
       email: data.email.toLowerCase().trim(),
-      passwordHash: data.passwordHash,
+      passwordHash: data.passwordHash || '',
+      authProvider: data.authProvider || 'local',
+      googleId: data.googleId || '',
       avatarUrl:
         data.avatarUrl ||
         `https://api.dicebear.com/7.x/avataaars/svg?seed=${encodeURIComponent(data.name)}`,

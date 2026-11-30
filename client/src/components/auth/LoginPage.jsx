@@ -1,24 +1,29 @@
 import React, { useState } from 'react';
 import { useAuth } from '../../context/AuthContext.jsx';
+import { GoogleAuthButton } from './GoogleAuthButton.jsx';
 import { Mail, Lock, Eye, EyeOff, LogIn, ArrowRight, Sparkles, AlertCircle } from 'lucide-react';
 
 export const LoginPage = ({ onSwitchToSignup }) => {
-  const { login, demoAccounts } = useAuth();
+  const { login, demoAccounts, oauthError, clearOauthError } = useAuth();
 
   const [email, setEmail] = useState('');
   const [password, setPassword] = useState('');
   const [showPassword, setShowPassword] = useState(false);
-  const [rememberMe, setRememberMe] = useState(true);
+  // Default false so opening a new browser tab to localhost starts on the Login Page
+  const [rememberMe, setRememberMe] = useState(false);
   const [error, setError] = useState('');
   const [loading, setLoading] = useState(false);
+
+  const displayError = error || oauthError;
 
   const handleSubmit = async (e) => {
     e.preventDefault();
     setError('');
+    clearOauthError();
     setLoading(true);
 
     try {
-      await login(email, password);
+      await login(email, password, rememberMe);
     } catch (err) {
       setError(err.message || 'Invalid email or password');
     } finally {
@@ -28,9 +33,10 @@ export const LoginPage = ({ onSwitchToSignup }) => {
 
   const handleDemoLogin = async (demo) => {
     setError('');
+    clearOauthError();
     setLoading(true);
     try {
-      await login(demo.email, demo.password);
+      await login(demo.email, demo.password, rememberMe);
     } catch (err) {
       setError(err.message || 'Demo login failed');
     } finally {
@@ -39,14 +45,17 @@ export const LoginPage = ({ onSwitchToSignup }) => {
   };
 
   return (
-    <div className="glass-panel rounded-3xl p-6 sm:p-8 border border-slate-800 shadow-2xl space-y-6">
+    <div className="glass-panel rounded-3xl p-6 sm:p-8 border border-slate-800 shadow-2xl space-y-5">
       {/* Header */}
       <div>
-        <h2 className="text-2xl font-bold text-white tracking-tight">Sign in to your account</h2>
+        <h2 className="text-2xl font-bold text-white tracking-tight">Sign in to Team Space</h2>
         <p className="text-xs text-slate-400 mt-1">
-          Welcome back! Enter your credentials to access your workspace.
+          Continue with Google, pick a demo teammate, or enter your workspace credentials.
         </p>
       </div>
+
+      {/* Google OAuth 2.0 */}
+      <GoogleAuthButton label="Continue with Google" />
 
       {/* 1-Click Demo Accounts Section */}
       <div className="p-3.5 rounded-2xl bg-slate-900/80 border border-slate-800">
@@ -54,7 +63,7 @@ export const LoginPage = ({ onSwitchToSignup }) => {
           <span className="text-[11px] font-bold uppercase tracking-wider text-indigo-400 flex items-center gap-1.5">
             <Sparkles className="w-3.5 h-3.5" /> 1-Click Demo Login
           </span>
-          <span className="text-[10px] text-slate-400">Open 2 tabs to test real-time chat</span>
+          <span className="text-[10px] text-slate-400">Open 2 tabs to test live chat</span>
         </div>
 
         <div className="grid grid-cols-2 sm:grid-cols-4 gap-2">
@@ -65,7 +74,7 @@ export const LoginPage = ({ onSwitchToSignup }) => {
                 type="button"
                 onClick={() => handleDemoLogin(account)}
                 disabled={loading}
-                className="flex flex-col items-center p-2 rounded-xl bg-slate-850 hover:bg-indigo-600/20 hover:border-indigo-500/50 border border-slate-700/60 transition-all text-left group cursor-pointer"
+                className="flex flex-col items-center p-2 rounded-xl bg-slate-850 hover:bg-indigo-600/20 hover:border-indigo-500/50 hover:-translate-y-0.5 border border-slate-700/60 transition-all text-left group cursor-pointer"
               >
                 <img
                   src={account.avatarUrl}
@@ -94,10 +103,10 @@ export const LoginPage = ({ onSwitchToSignup }) => {
       </div>
 
       {/* Error Alert */}
-      {error && (
+      {displayError && (
         <div className="p-3 rounded-xl bg-rose-500/10 border border-rose-500/30 text-rose-300 text-xs flex items-center gap-2">
           <AlertCircle className="w-4 h-4 shrink-0 text-rose-400" />
-          <span>{error}</span>
+          <span>{displayError}</span>
         </div>
       )}
 
@@ -154,7 +163,7 @@ export const LoginPage = ({ onSwitchToSignup }) => {
               onChange={(e) => setRememberMe(e.target.checked)}
               className="rounded bg-slate-900 border-slate-700 text-indigo-600 focus:ring-indigo-500"
             />
-            <span>Remember this device</span>
+            <span>Remember this device across tabs</span>
           </label>
         </div>
 
@@ -162,7 +171,7 @@ export const LoginPage = ({ onSwitchToSignup }) => {
         <button
           type="submit"
           disabled={loading}
-          className="w-full py-2.5 px-4 rounded-xl bg-gradient-to-r from-indigo-600 to-violet-600 hover:from-indigo-500 hover:to-violet-500 text-white font-medium text-xs transition-all shadow-lg shadow-indigo-600/30 flex items-center justify-center gap-2 cursor-pointer disabled:opacity-50"
+          className="w-full py-2.5 px-4 rounded-xl bg-gradient-to-r from-indigo-600 to-violet-600 hover:from-indigo-500 hover:to-violet-500 active:scale-[0.99] text-white font-medium text-xs transition-all shadow-lg shadow-indigo-600/30 flex items-center justify-center gap-2 cursor-pointer disabled:opacity-50"
         >
           {loading ? (
             <span className="inline-block w-4 h-4 border-2 border-white/30 border-t-white rounded-full animate-spin" />
