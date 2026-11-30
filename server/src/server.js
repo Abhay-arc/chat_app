@@ -93,6 +93,54 @@ app.get('/api/health', (req, res) => {
   });
 });
 
+app.get('/api/webrtc/ice-servers', (req, res) => {
+  const defaultServers = [
+    { urls: 'stun:stun.l.google.com:19302' },
+    { urls: 'stun:stun1.l.google.com:19302' },
+    { urls: 'stun:openrelay.metered.ca:80' },
+    {
+      urls: 'turn:openrelay.metered.ca:80',
+      username: 'openrelayproject',
+      credential: 'openrelayproject',
+    },
+    {
+      urls: 'turn:openrelay.metered.ca:443',
+      username: 'openrelayproject',
+      credential: 'openrelayproject',
+    },
+    {
+      urls: 'turns:openrelay.metered.ca:443',
+      username: 'openrelayproject',
+      credential: 'openrelayproject',
+    },
+  ];
+
+  let iceServers = defaultServers;
+
+  if (process.env.ICE_SERVERS_JSON?.trim()) {
+    try {
+      const parsed = JSON.parse(process.env.ICE_SERVERS_JSON);
+      if (Array.isArray(parsed) && parsed.length > 0) {
+        iceServers = parsed;
+      }
+    } catch {
+      // Keep default STUN/TURN list when ICE_SERVERS_JSON is invalid
+    }
+  } else if (process.env.TURN_URL?.trim()) {
+    iceServers = [
+      { urls: 'stun:stun.l.google.com:19302' },
+      { urls: 'stun:stun1.l.google.com:19302' },
+      {
+        urls: process.env.TURN_URL.trim(),
+        ...(process.env.TURN_USERNAME ? { username: process.env.TURN_USERNAME.trim() } : {}),
+        ...(process.env.TURN_CREDENTIAL ? { credential: process.env.TURN_CREDENTIAL.trim() } : {}),
+      },
+    ];
+  }
+
+  res.json({ success: true, iceServers });
+});
+
 app.get('/api/database/stats', async (req, res, next) => {
   try {
     const stats = await store.getDatabaseStats();

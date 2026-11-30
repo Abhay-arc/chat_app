@@ -1,17 +1,31 @@
 import React, { createContext, useContext, useState, useEffect, useRef, useCallback } from 'react';
 import { io } from 'socket.io-client';
-import { API_ORIGIN } from '../api/client.js';
+import { API_ORIGIN, apiClient } from '../api/client.js';
 import { useAuth } from './AuthContext.jsx';
 import { startCallRing, stopCallRing } from '../utils/audio.js';
 
 const SocketContext = createContext(null);
 
-const ICE_SERVERS = {
-  iceServers: [
-    { urls: 'stun:stun.l.google.com:19302' },
-    { urls: 'stun:stun1.l.google.com:19302' },
-  ],
-};
+const DEFAULT_ICE_SERVERS = [
+  { urls: 'stun:stun.l.google.com:19302' },
+  { urls: 'stun:stun1.l.google.com:19302' },
+  { urls: 'stun:openrelay.metered.ca:80' },
+  {
+    urls: 'turn:openrelay.metered.ca:80',
+    username: 'openrelayproject',
+    credential: 'openrelayproject',
+  },
+  {
+    urls: 'turn:openrelay.metered.ca:443',
+    username: 'openrelayproject',
+    credential: 'openrelayproject',
+  },
+  {
+    urls: 'turns:openrelay.metered.ca:443',
+    username: 'openrelayproject',
+    credential: 'openrelayproject',
+  },
+];
 
 export const SocketProvider = ({ children }) => {
   const { user, token } = useAuth();
@@ -34,9 +48,11 @@ export const SocketProvider = ({ children }) => {
     videoOff: false,
     screenSharing: false,
   });
+  const [iceState, setIceState] = useState('new');
   const [callError, setCallError] = useState('');
 
   // Refs to avoid stale closures in Socket & WebRTC callbacks
+  const iceServersRef = useRef(DEFAULT_ICE_SERVERS);
   const socketRef = useRef(null);
   const peerConnectionRef = useRef(null);
   const localStreamRef = useRef(null);
@@ -71,6 +87,7 @@ export const SocketProvider = ({ children }) => {
 
     if (peerConnectionRef.current) {
       peerConnectionRef.current.onicecandidate = null;
+      peerConnectionRef.current.oniceconnectionstatechange = null;
       peerConnectionRef.current.ontrack = null;
       peerConnectionRef.current.onconnectionstatechange = null;
       peerConnectionRef.current.close();
@@ -98,6 +115,7 @@ export const SocketProvider = ({ children }) => {
     setVideoOff(false);
     setScreenSharing(false);
     setRemoteMediaState({ micMuted: false, videoOff: false, screenSharing: false });
+    setIceState('new');
     setCallError('');
     setActiveCall(null);
     setIncomingCall(null);
@@ -160,12 +178,15 @@ export const SocketProvider = ({ children }) => {
     }
   }, []);
 
-  const createPeerConnection = useCallback((targetSocketId) => {
+  const createPeerConnection = useCallback((targetSocketId, callType = 'video') => {
     if (peerConnectionRef.current) {
       return peerConnectionRef.current;
     }
 
-    const pc = new RTCPeerConnection(ICE_SERVERS);
+    const pc = new RTCPeerConnection({
+      iceServers: iceServersRef.current,
+      iceCandidatePoolSize: 10,
+    });
     const inboundStream = new MediaStream();
     remoteStreamRef.current = inboundStream;
 
@@ -173,6 +194,15 @@ export const SocketProvider = ({ children }) => {
       localStreamRef.current.getTracks().forEach((track) => {
         pc.addTrack(track, localStreamRef.current);
       });
+    }
+
+    // Ensure SDP always includes receive-capable m-lines even if local mic/camera failed or is absent
+    const transceivers = pc.getTransceivers();
+    if (!transceivers.some((t) => t.sender?.track?.kind === 'audio')) {
+      pc.addTransceiver('audio', { direction: 'recvonly' });
+    }
+    if (callType === 'video' && !transceivers.some((t) => t.sender?.track?.kind === 'video')) {
+      pc.addTransceiver('video', { direction: 'recvonly' });
     }
 
     pc.onicecandidate = (event) => {
@@ -185,28 +215,64 @@ export const SocketProvider = ({ children }) => {
       }
     };
 
+    const publishRemoteTracks = () => {
+      const stream = remoteStreamRef.current;
+      if (stream) {
+        setRemoteStream(new MediaStream(stream.getTracks()));
+      }
+    };
+
     pc.ontrack = (event) => {
       const stream = remoteStreamRef.current || new MediaStream();
-      if (event.streams && event.streams[0]) {
-        event.streams[0].getTracks().forEach((t) => {
-          if (!stream.getTracks().some((existing) => existing.id === t.id)) {
-            stream.addTrack(t);
-          }
-        });
-      } else if (!stream.getTracks().some((existing) => existing.id === event.track.id)) {
-        stream.addTrack(event.track);
-      }
+      const incomingTracks =
+        event.streams && event.streams[0] ? event.streams[0].getTracks() : [event.track];
+
+      incomingTracks.forEach((t) => {
+        if (!stream.getTracks().some((existing) => existing.id === t.id)) {
+          t.enabled = true;
+          t.onunmute = publishRemoteTracks;
+          t.onended = publishRemoteTracks;
+          stream.addTrack(t);
+        }
+      });
 
       remoteStreamRef.current = stream;
-      setRemoteStream(new MediaStream(stream.getTracks()));
+      publishRemoteTracks();
+    };
+
+    pc.oniceconnectionstatechange = () => {
+      const state = pc.iceConnectionState;
+      setIceState(state);
+      if (state === 'connected' || state === 'completed') {
+        setCallError('');
+        setActiveCall((prev) => (prev ? { ...prev, status: 'connected' } : null));
+      } else if (state === 'failed') {
+        setCallError(
+          'Peer-to-peer connection failed across networks. Check firewall/TURN relay or reconnect.'
+        );
+      } else if (state === 'disconnected') {
+        setActiveCall((prev) =>
+          prev && prev.status === 'connected' ? { ...prev, status: 'reconnecting' } : prev
+        );
+        if (typeof pc.restartIce === 'function') {
+          try {
+            pc.restartIce();
+          } catch {
+            // Ignore restartIce errors during teardown
+          }
+        }
+      }
     };
 
     pc.onconnectionstatechange = () => {
       const state = pc.connectionState;
       if (state === 'connected') {
+        setCallError('');
         setActiveCall((prev) => (prev ? { ...prev, status: 'connected' } : null));
       } else if (state === 'failed') {
-        setCallError('Peer-to-peer connection failed. Check firewall/STUN network settings.');
+        setCallError(
+          'Peer-to-peer connection failed across networks. Check firewall/TURN relay or reconnect.'
+        );
       } else if (state === 'disconnected' || state === 'closed') {
         setActiveCall((prev) =>
           prev && prev.status === 'connected' ? { ...prev, status: 'reconnecting' } : prev
@@ -229,7 +295,7 @@ export const SocketProvider = ({ children }) => {
     }
   }, []);
 
-  // Initialize Socket connection with JWT token handshake
+  // Load dynamic ICE/TURN servers & initialize Socket connection with JWT token handshake
   useEffect(() => {
     if (!token || !user) {
       if (socketRef.current) {
@@ -238,6 +304,17 @@ export const SocketProvider = ({ children }) => {
       }
       return undefined;
     }
+
+    apiClient
+      .get('/webrtc/ice-servers')
+      .then((res) => {
+        if (res?.success && Array.isArray(res.iceServers) && res.iceServers.length > 0) {
+          iceServersRef.current = res.iceServers;
+        }
+      })
+      .catch(() => {
+        // Keep DEFAULT_ICE_SERVERS fallback
+      });
 
     const socketUrl = API_ORIGIN || window.location.origin;
     const socketInstance = io(socketUrl, {
@@ -315,7 +392,10 @@ export const SocketProvider = ({ children }) => {
       );
 
       try {
-        const pc = createPeerConnection(data.responderSocketId);
+        const pc = createPeerConnection(
+          data.responderSocketId,
+          activeCallRef.current?.callType || 'video'
+        );
         await sendOfferToPeer(pc, data.responderSocketId);
         emitMediaState(mediaFlagsRef.current);
       } catch (err) {
@@ -327,7 +407,10 @@ export const SocketProvider = ({ children }) => {
     socketInstance.on('webrtc:offer', async ({ offer, fromSocketId }) => {
       try {
         peerSocketIdRef.current = fromSocketId;
-        const pc = createPeerConnection(fromSocketId);
+        const pc = createPeerConnection(
+          fromSocketId,
+          activeCallRef.current?.callType || 'video'
+        );
         await pc.setRemoteDescription(new RTCSessionDescription(offer));
         await flushIceCandidates(pc);
 
@@ -446,7 +529,7 @@ export const SocketProvider = ({ children }) => {
     peerSocketIdRef.current = incoming.callerSocketId;
 
     await acquireLocalMedia(incoming.callType || 'video');
-    createPeerConnection(incoming.callerSocketId);
+    createPeerConnection(incoming.callerSocketId, incoming.callType || 'video');
 
     setActiveCall({
       targetUserId: incoming.callerId,
@@ -526,7 +609,15 @@ export const SocketProvider = ({ children }) => {
 
           const pc = peerConnectionRef.current;
           if (pc) {
-            pc.addTrack(videoTrack, localStreamRef.current);
+            const videoTransceiver = pc
+              .getTransceivers()
+              .find((t) => t.sender?.track?.kind === 'video' || t.receiver?.track?.kind === 'video');
+            if (videoTransceiver) {
+              videoTransceiver.direction = 'sendrecv';
+              await videoTransceiver.sender.replaceTrack(videoTrack);
+            } else {
+              pc.addTrack(videoTrack, localStreamRef.current);
+            }
             if (peerSocketIdRef.current) {
               await sendOfferToPeer(pc, peerSocketIdRef.current);
             }
@@ -592,9 +683,15 @@ export const SocketProvider = ({ children }) => {
 
       const pc = peerConnectionRef.current;
       if (pc) {
-        const videoSender = pc.getSenders().find((s) => s.track?.kind === 'video');
-        if (videoSender) {
-          await videoSender.replaceTrack(screenTrack);
+        const videoTransceiver = pc
+          .getTransceivers()
+          .find((t) => t.sender?.track?.kind === 'video' || t.receiver?.track?.kind === 'video');
+        if (videoTransceiver) {
+          videoTransceiver.direction = 'sendrecv';
+          await videoTransceiver.sender.replaceTrack(screenTrack);
+          if (peerSocketIdRef.current) {
+            await sendOfferToPeer(pc, peerSocketIdRef.current);
+          }
         } else {
           pc.addTrack(screenTrack, displayStream);
           if (peerSocketIdRef.current) {
@@ -634,6 +731,7 @@ export const SocketProvider = ({ children }) => {
         videoOff,
         screenSharing,
         remoteMediaState,
+        iceState,
         callError,
         initiateCall,
         acceptCall,

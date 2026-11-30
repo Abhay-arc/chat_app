@@ -23,6 +23,7 @@ export const CallModal = () => {
     videoOff,
     screenSharing,
     remoteMediaState,
+    iceState,
     callError,
     acceptCall,
     rejectCall,
@@ -33,11 +34,17 @@ export const CallModal = () => {
   } = useSocket();
 
   const [durationSeconds, setDurationSeconds] = useState(0);
+  const [audioBlocked, setAudioBlocked] = useState(false);
   const localVideoRef = useRef(null);
   const remoteVideoRef = useRef(null);
   const remoteAudioRef = useRef(null);
 
   const isCallConnected = activeCall?.status === 'connected';
+  const hasRemoteVideoTrack =
+    !!remoteStream && remoteStream.getVideoTracks().some((t) => t.readyState === 'live');
+  const hasRemoteAudioTrack =
+    !!remoteStream && remoteStream.getAudioTracks().some((t) => t.readyState === 'live');
+  const hasRemoteVideo = hasRemoteVideoTrack && !remoteMediaState.videoOff;
 
   // Call timer when WebRTC peer connection is connected
   useEffect(() => {
@@ -53,20 +60,56 @@ export const CallModal = () => {
 
   // Attach local MediaStream to self-preview <video>
   useEffect(() => {
-    if (localVideoRef.current) {
-      localVideoRef.current.srcObject = localStream || null;
+    const videoEl = localVideoRef.current;
+    if (!videoEl) return;
+    videoEl.srcObject = localStream || null;
+    if (localStream) {
+      videoEl.play().catch(() => {});
     }
   }, [localStream, activeCall, videoOff, screenSharing]);
 
-  // Attach remote MediaStream to remote <video> and <audio>
+  // Attach remote MediaStream to remote <video> and dedicated audio-only <audio>
   useEffect(() => {
-    if (remoteVideoRef.current) {
-      remoteVideoRef.current.srcObject = remoteStream || null;
+    const videoEl = remoteVideoRef.current;
+    if (videoEl) {
+      if (videoEl.srcObject !== (remoteStream || null)) {
+        videoEl.srcObject = remoteStream || null;
+      }
+      if (remoteStream && hasRemoteVideo) {
+        videoEl.play().catch(() => {});
+      }
     }
-    if (remoteAudioRef.current) {
-      remoteAudioRef.current.srcObject = remoteStream || null;
+
+    const audioEl = remoteAudioRef.current;
+    if (audioEl) {
+      const audioTracks = remoteStream ? remoteStream.getAudioTracks() : [];
+      if (audioTracks.length > 0) {
+        audioEl.srcObject = new MediaStream(audioTracks);
+        audioEl.muted = false;
+        audioEl.volume = 1;
+        const playPromise = audioEl.play();
+        if (playPromise && typeof playPromise.then === 'function') {
+          playPromise
+            .then(() => setAudioBlocked(false))
+            .catch(() => setAudioBlocked(true));
+        }
+      } else {
+        audioEl.srcObject = null;
+        setAudioBlocked(false);
+      }
     }
-  }, [remoteStream, activeCall]);
+  }, [remoteStream, activeCall, hasRemoteVideo]);
+
+  const handleEnableAudio = () => {
+    const audioEl = remoteAudioRef.current;
+    if (!audioEl) return;
+    audioEl.muted = false;
+    audioEl.volume = 1;
+    audioEl
+      .play()
+      .then(() => setAudioBlocked(false))
+      .catch(() => setAudioBlocked(true));
+  };
 
   const formatTimer = (totalSec) => {
     const mins = Math.floor(totalSec / 60);
@@ -127,10 +170,6 @@ export const CallModal = () => {
   if (activeCall) {
     const isCalling = activeCall.status === 'calling';
     const isConnecting = activeCall.status === 'connecting' || activeCall.status === 'reconnecting';
-    const hasRemoteVideo =
-      !!remoteStream &&
-      remoteStream.getVideoTracks().some((t) => t.readyState === 'live') &&
-      !remoteMediaState.videoOff;
     const hasLocalVideo =
       !!localStream &&
       localStream.getVideoTracks().some((t) => t.readyState === 'live') &&
@@ -145,8 +184,8 @@ export const CallModal = () => {
     return (
       <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-slate-950/85 backdrop-blur-md animate-in fade-in duration-200">
         <div className="w-full max-w-3xl glass-panel rounded-3xl shadow-2xl border border-slate-800 text-slate-100 overflow-hidden flex flex-col h-[540px]">
-          {/* Dedicated hidden audio element ensures remote audio always plays even when remote video is off */}
-          <audio ref={remoteAudioRef} autoPlay playsInline className="hidden" />
+          {/* Non-hidden audio element avoids browser display:none autoplay suppression */}
+          <audio ref={remoteAudioRef} autoPlay playsInline className="sr-only" />
 
           {/* Header */}
           <div className="px-6 py-3.5 bg-slate-900/80 border-b border-slate-800 flex items-center justify-between">
@@ -169,8 +208,17 @@ export const CallModal = () => {
               )}
             </div>
             <div className="flex items-center gap-2 text-xs text-slate-400">
-              <Volume2 className="w-4 h-4 text-emerald-400" />
-              WebRTC P2P
+              {audioBlocked && (
+                <button
+                  type="button"
+                  onClick={handleEnableAudio}
+                  className="px-2.5 py-1 rounded-lg bg-emerald-600 hover:bg-emerald-500 text-white font-semibold text-[11px] cursor-pointer"
+                >
+                  Tap to Enable Audio
+                </button>
+              )}
+              <Volume2 className={`w-4 h-4 ${hasRemoteAudioTrack ? 'text-emerald-400' : 'text-slate-500'}`} />
+              <span>ICE: {iceState}</span>
             </div>
           </div>
 
@@ -183,18 +231,20 @@ export const CallModal = () => {
 
           {/* Video Stream Stage */}
           <div className="flex-1 bg-slate-950 relative flex items-center justify-center overflow-hidden">
-            {/* Remote Video Stream */}
+            {/* Keep remote <video> rendered (never display:none) so frames decode immediately */}
             <video
               ref={remoteVideoRef}
               autoPlay
               playsInline
               muted
-              className={`w-full h-full object-cover ${hasRemoteVideo ? 'block' : 'hidden'}`}
+              className={`absolute inset-0 w-full h-full object-cover transition-opacity duration-200 ${
+                hasRemoteVideo ? 'opacity-100' : 'opacity-0 pointer-events-none'
+              }`}
             />
 
             {/* Remote Avatar Placeholder when remote camera is off or connecting */}
             {!hasRemoteVideo && (
-              <div className="w-full h-full relative flex items-center justify-center bg-gradient-to-b from-slate-900 to-slate-950">
+              <div className="w-full h-full relative flex items-center justify-center bg-gradient-to-b from-slate-900 to-slate-950 z-10">
                 <div className="text-center z-10">
                   <div className="relative mx-auto w-24 h-24 mb-4">
                     <div className="w-24 h-24 rounded-full bg-gradient-to-tr from-indigo-500 to-purple-600 flex items-center justify-center text-white font-bold text-2xl shadow-2xl">
@@ -219,7 +269,7 @@ export const CallModal = () => {
             )}
 
             {/* Self Preview Thumbnail */}
-            <div className="absolute bottom-4 right-4 w-44 h-28 rounded-2xl bg-slate-900/95 border border-slate-700/80 shadow-2xl flex items-center justify-center overflow-hidden">
+            <div className="absolute bottom-4 right-4 z-20 w-44 h-28 rounded-2xl bg-slate-900/95 border border-slate-700/80 shadow-2xl flex items-center justify-center overflow-hidden">
               {hasLocalVideo ? (
                 <video
                   ref={localVideoRef}
