@@ -135,10 +135,10 @@ class PersistentDatabaseStore {
   async _mutateBlob(name, mutator) {
     if (!this.useBlobStore) return;
     return this._enqueue(name, async () => {
-      for (let attempt = 0; attempt < 3; attempt++) {
+      for (let attempt = 0; attempt < 8; attempt++) {
         const current = await this._readBlobCollection(name);
         let docs = Array.isArray(current.docs) ? current.docs : await this._dbFor(name).find({});
-        const etag = current.etag || undefined;
+        const useIfMatch = attempt < 7 && current.etag ? { ifMatch: current.etag } : {};
         const nextDocs = await mutator(docs);
         try {
           const putRes = await putBlob(this._blobKey(name), JSON.stringify(nextDocs), {
@@ -146,13 +146,19 @@ class PersistentDatabaseStore {
             allowOverwrite: true,
             addRandomSuffix: false,
             contentType: 'application/json',
-            ...(etag ? { ifMatch: etag } : {}),
+            ...useIfMatch,
           });
           this._blobEtags[name] = putRes.etag;
           await this._replaceLocalCollection(name, nextDocs);
           return;
         } catch (err) {
-          if (attempt < 2 && (err.name === 'BlobPreconditionFailedError' || String(err.message).includes('412'))) {
+          const isConflict =
+            err?.name === 'BlobPreconditionFailedError' ||
+            /precondition|etag|mismatch|412/i.test(String(err?.message || ''));
+          if (attempt < 7 && isConflict) {
+            await new Promise((resolve) =>
+              setTimeout(resolve, 40 + Math.floor(Math.random() * 140))
+            );
             continue;
           }
           console.warn(`[BlobStore] Write error (${name}):`, err.message);

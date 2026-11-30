@@ -1,4 +1,4 @@
-import React, { createContext, useContext, useReducer, useState, useEffect, useCallback, useMemo } from 'react';
+import React, { createContext, useContext, useReducer, useState, useEffect, useCallback, useMemo, useRef } from 'react';
 import { apiClient } from '../api/client.js';
 import { useAuth } from './AuthContext.jsx';
 import { useSocket } from './SocketContext.jsx';
@@ -6,35 +6,97 @@ import { playMessageSound } from '../utils/audio.js';
 
 const ChatContext = createContext(null);
 
+const deduplicateMessages = (list) => {
+  const seen = new Set();
+  const out = [];
+  for (const m of list) {
+    if (!m?._id || seen.has(m._id)) continue;
+    seen.add(m._id);
+    out.push(m);
+  }
+  return out;
+};
+
 // Message state reducer showcasing React useReducer
 const messagesReducer = (state, action) => {
   switch (action.type) {
     case 'SET_MESSAGES':
-      return action.payload;
+      return deduplicateMessages(action.payload);
 
     case 'PREPEND_MESSAGES': {
-      // Avoid duplicate messages
       const existingIds = new Set(state.map((m) => m._id));
       const filtered = action.payload.filter((m) => !existingIds.has(m._id));
-      return [...filtered, ...state];
+      return deduplicateMessages([...filtered, ...state]);
     }
 
     case 'ADD_MESSAGE': {
-      // Check if already in state
-      if (state.some((m) => m._id === action.payload._id)) {
-        return state;
+      const incoming = action.payload;
+      const matchIndex = state.findIndex(
+        (m) =>
+          m._id === incoming._id ||
+          (incoming.tempId && (m._id === incoming.tempId || m.tempId === incoming.tempId))
+      );
+
+      if (matchIndex !== -1) {
+        const next = state.map((m, idx) =>
+          idx === matchIndex ? { ...m, ...incoming, status: incoming.status || m.status || 'sent' } : m
+        );
+        return deduplicateMessages(next);
       }
-      return [...state, action.payload];
+
+      return [...state, incoming];
     }
 
     case 'CONFIRM_OPTIMISTIC': {
       const { tempId, confirmedMessage } = action.payload;
-      return state.map((m) => (m._id === tempId || m.tempId === tempId ? confirmedMessage : m));
+      let replaced = false;
+      const mapped = state.map((m) => {
+        if (m._id === tempId || m.tempId === tempId) {
+          replaced = true;
+          return { ...confirmedMessage, status: 'sent' };
+        }
+        return m;
+      });
+      if (!replaced && !mapped.some((m) => m._id === confirmedMessage._id)) {
+        mapped.push({ ...confirmedMessage, status: 'sent' });
+      }
+      return deduplicateMessages(mapped);
     }
 
     case 'FAIL_OPTIMISTIC': {
       const { tempId } = action.payload;
       return state.map((m) => (m._id === tempId ? { ...m, status: 'failed' } : m));
+    }
+
+    case 'MERGE_MESSAGES': {
+      const serverMessages = action.payload || [];
+      if (serverMessages.length === 0) return state;
+
+      const serverById = new Map(serverMessages.map((m) => [m._id, m]));
+      const existingIds = new Set(state.map((m) => m._id));
+      let changed = false;
+
+      const updatedExisting = state.map((m) => {
+        const fresh = serverById.get(m._id);
+        if (!fresh) return m;
+        const same =
+          m.body === fresh.body &&
+          m.editedAt === fresh.editedAt &&
+          m.deletedAt === fresh.deletedAt &&
+          m.isPinned === fresh.isPinned &&
+          (m.reactions?.length || 0) === (fresh.reactions?.length || 0) &&
+          (m.readBy?.length || 0) === (fresh.readBy?.length || 0);
+        if (same) return m;
+        changed = true;
+        return fresh;
+      });
+
+      const brandNew = serverMessages.filter((m) => !existingIds.has(m._id));
+      if (!changed && brandNew.length === 0) return state;
+
+      const merged = deduplicateMessages([...updatedExisting, ...brandNew]);
+      merged.sort((a, b) => new Date(a.createdAt).getTime() - new Date(b.createdAt).getTime());
+      return merged;
     }
 
     case 'UPDATE_MESSAGE': {
@@ -79,6 +141,13 @@ export const ChatProvider = ({ children }) => {
 
   const [replyingTo, setReplyingTo] = useState(null);
   const [pinnedMessages, setPinnedMessages] = useState([]);
+  const pendingFallbackTimersRef = useRef(new Map());
+  const settledTempIdsRef = useRef(new Set());
+  const messagesRef = useRef(messages);
+
+  useEffect(() => {
+    messagesRef.current = messages;
+  }, [messages]);
 
   // Fetch all conversations for user
   const fetchConversations = useCallback(async () => {
@@ -178,16 +247,16 @@ export const ChatProvider = ({ children }) => {
     }
   }, [activeConversationId, hasMoreMessages, loadingOlder, oldestCursor]);
 
-  // Mark conversation read
+  // Mark conversation read (single transport avoids concurrent read-receipt races)
   const markConversationRead = useCallback(
     async (convId) => {
       if (!convId) return;
       try {
-        await apiClient.post(`/conversations/${convId}/read`);
         if (socket && connected) {
           socket.emit('message:read', { conversationId: convId });
+        } else {
+          await apiClient.post(`/conversations/${convId}/read`);
         }
-        // Reset unread count locally
         setConversations((prev) =>
           prev.map((c) => (c._id === convId ? { ...c, unreadCount: 0 } : c))
         );
@@ -203,7 +272,7 @@ export const ChatProvider = ({ children }) => {
     async (body, attachments = [], replyToMessage = null) => {
       if (!activeConversationId || (!body.trim() && attachments.length === 0)) return;
 
-      const tempId = 'temp_' + Date.now();
+      const tempId = `temp_${Date.now()}_${Math.random().toString(36).slice(2, 6)}`;
       const optimisticMessage = {
         _id: tempId,
         tempId,
@@ -233,7 +302,18 @@ export const ChatProvider = ({ children }) => {
       dispatch({ type: 'ADD_MESSAGE', payload: optimisticMessage });
       setReplyingTo(null);
 
+      const clearPendingTimer = () => {
+        const timer = pendingFallbackTimersRef.current.get(tempId);
+        if (timer) {
+          clearTimeout(timer);
+          pendingFallbackTimersRef.current.delete(tempId);
+        }
+      };
+
       const persistViaRest = async () => {
+        if (settledTempIdsRef.current.has(tempId)) return;
+        settledTempIdsRef.current.add(tempId);
+        clearPendingTimer();
         try {
           const res = await apiClient.post(`/conversations/${activeConversationId}/messages`, {
             body: body.trim(),
@@ -243,7 +323,7 @@ export const ChatProvider = ({ children }) => {
           if (res.success && res.message) {
             dispatch({
               type: 'CONFIRM_OPTIMISTIC',
-              payload: { tempId, confirmedMessage: { ...res.message, status: 'sent' } },
+              payload: { tempId, confirmedMessage: res.message },
             });
             return;
           }
@@ -255,13 +335,10 @@ export const ChatProvider = ({ children }) => {
 
       // 2. Deliver via WebSocket with ack callback and automatic REST persistence fallback
       if (socket && connected) {
-        let acked = false;
         const fallbackTimer = setTimeout(() => {
-          if (!acked) {
-            acked = true;
-            persistViaRest();
-          }
-        }, 5000);
+          persistViaRest();
+        }, 10000);
+        pendingFallbackTimersRef.current.set(tempId, fallbackTimer);
 
         socket.emit(
           'message:send',
@@ -273,13 +350,13 @@ export const ChatProvider = ({ children }) => {
             tempId,
           },
           (ack) => {
-            if (acked) return;
-            acked = true;
-            clearTimeout(fallbackTimer);
+            if (settledTempIdsRef.current.has(tempId)) return;
             if (ack && ack.success && ack.message) {
+              settledTempIdsRef.current.add(tempId);
+              clearPendingTimer();
               dispatch({
                 type: 'CONFIRM_OPTIMISTIC',
-                payload: { tempId, confirmedMessage: { ...ack.message, status: 'sent' } },
+                payload: { tempId, confirmedMessage: ack.message },
               });
             } else {
               persistViaRest();
@@ -375,11 +452,23 @@ export const ChatProvider = ({ children }) => {
     if (!socket) return;
 
     const handleNewMessage = (newMsg) => {
+      if (newMsg.tempId) {
+        settledTempIdsRef.current.add(newMsg.tempId);
+        const timer = pendingFallbackTimersRef.current.get(newMsg.tempId);
+        if (timer) {
+          clearTimeout(timer);
+          pendingFallbackTimersRef.current.delete(newMsg.tempId);
+        }
+      }
+
       // If message is for currently open conversation
       if (newMsg.conversationId === activeConversationId) {
-        dispatch({ type: 'ADD_MESSAGE', payload: { ...newMsg, status: 'delivered' } });
-        // Mark as read immediately since user is actively in this room
-        if (newMsg.senderId !== user?._id) {
+        const isSender = newMsg.senderId === user?._id;
+        dispatch({
+          type: 'ADD_MESSAGE',
+          payload: { ...newMsg, status: isSender ? 'sent' : 'delivered' },
+        });
+        if (!isSender) {
           playMessageSound();
           markConversationRead(activeConversationId);
         }
@@ -427,6 +516,62 @@ export const ChatProvider = ({ children }) => {
       socket.off('receipt:read', handleReceiptRead);
     };
   }, [socket, activeConversationId, user, markConversationRead]);
+
+  // Background cross-instance sync ensures receivers on different serverless regions get messages reliably
+  useEffect(() => {
+    if (!user || !activeConversationId) return undefined;
+
+    let cancelled = false;
+    const syncActiveConversation = async () => {
+      if (cancelled || document.visibilityState === 'hidden') return;
+      try {
+        const res = await apiClient.get(`/conversations/${activeConversationId}/messages?limit=30`);
+        if (cancelled || !res?.success || !Array.isArray(res.messages)) return;
+
+        const knownIds = new Set(messagesRef.current.map((m) => m._id));
+        const incomingFromOthers = res.messages.filter(
+          (m) => !knownIds.has(m._id) && m.senderId !== user._id
+        );
+
+        dispatch({ type: 'MERGE_MESSAGES', payload: res.messages });
+
+        if (incomingFromOthers.length > 0) {
+          playMessageSound();
+          markConversationRead(activeConversationId);
+        }
+      } catch {
+        // Ignore transient background sync errors
+      }
+    };
+
+    const msgTimer = setInterval(syncActiveConversation, 3000);
+    const convTimer = setInterval(() => {
+      if (!cancelled && document.visibilityState !== 'hidden') {
+        apiClient
+          .get('/conversations')
+          .then((res) => {
+            if (!cancelled && res?.success && Array.isArray(res.conversations)) {
+              setConversations(res.conversations);
+            }
+          })
+          .catch(() => {});
+      }
+    }, 6000);
+
+    const onVisible = () => {
+      if (document.visibilityState === 'visible') {
+        syncActiveConversation();
+      }
+    };
+    document.addEventListener('visibilitychange', onVisible);
+
+    return () => {
+      cancelled = true;
+      clearInterval(msgTimer);
+      clearInterval(convTimer);
+      document.removeEventListener('visibilitychange', onVisible);
+    };
+  }, [user, activeConversationId, markConversationRead]);
 
   // Create new conversation (channel or DM)
   const createNewConversation = useCallback(async (data) => {

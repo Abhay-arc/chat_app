@@ -92,8 +92,11 @@ export const initializeSocketIO = (io) => {
           replyToId: replyToId || null,
         });
 
-        // Broadcast to everyone in the conversation room (including sender)
-        io.to(conversationId).emit('message:new', message);
+        // Broadcast to everyone in the conversation room (including sender with tempId for deduplication)
+        io.to(conversationId).emit('message:new', {
+          ...message,
+          tempId: tempId || null,
+        });
 
         // Clear any typing state for this user in this conversation
         const typingKey = `${conversationId}_${user._id}`;
